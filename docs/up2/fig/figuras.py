@@ -80,7 +80,7 @@ def arquitectura():
     c.append(texto(485, 130, "Armario de comunicaciones", 21, bold=True))
     c.append(caja(350, 150, 270, 110, "Router", ("de la operadora",), ("PAX",), size=24))
     c.append(caja(350, 290, 270, 190, "Conmutador gestionable",
-                  ("VLAN 10 · negocio", "VLAN 20 · clientes", "VLAN 30 · cámaras"),
+                  ("VLAN 10 negocio · 20 cocina", "VLAN 30 cámaras · 40 invitados", "VLAN 99 gestión · 999 nativa"),
                   ("PAX", "FHW"), fill="#FDEBD9", size=23))
     c.append(caja(350, 510, 270, 120, "SAI", ("15 min de cortesía",), ("FHW",), size=24))
     c.append(linea("M 485 260 V 290"))
@@ -102,7 +102,7 @@ def arquitectura():
 
     # clientes
     c.append(caja(1090, 430, 420, 190, "Clientes: carta digital",
-                  ("se abre con el móvil desde la mesa", "wifi de clientes, aislado del negocio"),
+                  ("se abre con el móvil desde la mesa", "VLAN de invitados, aislada del negocio"),
                   ("LMSGI", "PAX"), size=26))
     c.append(caja(1090, 670, 200, 130, "Punto de acceso", ("sala y terraza",), ("PAX",), size=22))
     c.append(caja(1330, 670, 180, 130, "Cámaras", ("en su VLAN",), ("PAX",), size=22))
@@ -133,7 +133,96 @@ def arquitectura():
     return W, H, "\n".join(c)
 
 
-FIGURAS = {"arquitectura": arquitectura}
+# --------------------------------------------------------------- figura: E/R (Chen)
+def _rect(x, y, w, h, nombre, doble=False):
+    out = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{GRIS}" stroke="#555" '
+           f'stroke-width="3"/>']
+    if doble:
+        out.append(f'<rect x="{x + 9}" y="{y + 9}" width="{w - 18}" height="{h - 18}" fill="none" '
+                   f'stroke="#555" stroke-width="2.5"/>')
+    out.append(texto(x + w / 2, y + h / 2 + 10, nombre, 27, bold=True))
+    return "\n".join(out)
+
+
+def _rombo(cx, cy, hw, hh, nombre, doble=False, size=22):
+    p = f"{cx} {cy - hh} L {cx + hw} {cy} L {cx} {cy + hh} L {cx - hw} {cy} Z"
+    out = [f'<path d="M {p}" fill="#FDEBD9" stroke="{NARANJA}" stroke-width="3"/>']
+    if doble:
+        k = 0.82
+        p2 = f"{cx} {cy - hh * k} L {cx + hw * k} {cy} L {cx} {cy + hh * k} L {cx - hw * k} {cy} Z"
+        out.append(f'<path d="M {p2}" fill="none" stroke="{NARANJA}" stroke-width="2.5"/>')
+    out.append(texto(cx, cy + 8, nombre, size, bold=True))
+    return "\n".join(out)
+
+
+def _elipse(cx, cy, rx, ry, nombre, clave=False, derivado=False, size=21):
+    # Ojo: el rasterizador no aplica text-decoration, así que el subrayado de la clave se dibuja.
+    dash = ' stroke-dasharray="13 9"' if derivado else ""
+    out = [f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="#ffffff" stroke="#777" '
+           f'stroke-width="2.5"{dash}/>',
+           texto(cx, cy + 7, nombre, size)]
+    if clave:
+        w = len(nombre) * size * 0.56
+        out.append(f'<path d="M {cx - w / 2} {cy + 15} H {cx + w / 2}" stroke="{TEXTO}" '
+                   f'stroke-width="2.5"/>')
+    return "\n".join(out)
+
+
+def er():
+    W, H = 1600, 1020
+    c = []
+    # entidades
+    c.append(_rect(60, 60, 230, 90, "MESA"))
+    c.append(_rect(60, 300, 230, 90, "EMPLEADO"))
+    c.append(_rect(770, 150, 280, 110, "PEDIDO"))
+    c.append(_rect(770, 500, 280, 110, "LÍNEA", doble=True))
+    c.append(_rect(1340, 150, 230, 90, "CATEGORÍA"))
+    c.append(_rect(1340, 430, 230, 110, "PRODUCTO"))
+    c.append(_rect(470, 860, 260, 100, "PAGO"))
+    # relaciones
+    c.append(_rombo(490, 105, 110, 55, "ocupa"))
+    c.append(_rombo(490, 345, 100, 52, "atiende"))
+    c.append(_rombo(910, 380, 110, 55, "contiene", doble=True))
+    c.append(_rombo(1180, 555, 100, 52, "es de"))
+    c.append(_rombo(1455, 330, 110, 52, "clasifica"))
+    c.append(_rombo(620, 700, 95, 52, "salda"))
+    # atributos
+    c.append(_elipse(715, 55, 85, 36, "núm", clave=True))
+    c.append(_elipse(910, 55, 90, 36, "fecha y hora"))
+    c.append(_elipse(1120, 55, 90, 36, "total", derivado=True))
+    c.append(_elipse(820, 740, 85, 36, "cantidad"))
+    c.append(_elipse(1010, 740, 80, 36, "notas"))
+    # aristas
+    for d in ["M 290 105 H 380", "M 600 105 L 770 175", "M 290 345 H 390", "M 590 345 L 770 243",
+              "M 910 260 V 325", "M 910 435 V 500", "M 1050 555 H 1080",
+              "M 1280 555 H 1300 V 485 H 1340", "M 1455 240 V 278", "M 1455 382 V 430",
+              "M 770 230 H 620 V 648", "M 620 752 V 815 H 600 V 860",
+              "M 715 91 L 790 150", "M 910 91 V 150", "M 1120 91 L 1010 150",
+              "M 850 610 L 820 704", "M 970 610 L 1010 704"]:
+        c.append(linea(d, color="#555555", w=2.5))
+    # cardinalidades
+    for x, y, t in [(330, 95, "(1,n)"), (700, 190, "(0,1)"), (340, 335, "(1,n)"), (690, 300, "(1,1)"),
+                    (935, 300, "(1,1)"), (935, 468, "(1,n)"), (1062, 530, "(1,1)"),
+                    (1312, 612, "(1,n)"), (1478, 262, "(1,n)"), (1478, 408, "(1,1)"),
+                    (645, 470, "(1,1)"), (645, 800, "(1,n)")]:
+        c.append(texto(x, y, t, 19, anchor="start", color="#777777"))
+    # leyenda
+    c.append(f'<rect x="60" y="560" width="470" height="210" rx="14" fill="#ffffff" '
+             f'stroke="{BORDE}" stroke-width="2.5"/>')
+    c.append(texto(80, 600, "Notación", 23, anchor="start", bold=True))
+    c.append(f'<rect x="80" y="620" width="60" height="30" fill="{GRIS}" stroke="#555" stroke-width="2"/>')
+    c.append(texto(160, 642, "entidad", 20, anchor="start"))
+    c.append(f'<rect x="80" y="662" width="60" height="30" fill="{GRIS}" stroke="#555" stroke-width="2"/>')
+    c.append(f'<rect x="86" y="668" width="48" height="18" fill="none" stroke="#555" stroke-width="2"/>')
+    c.append(texto(160, 684, "entidad débil", 20, anchor="start"))
+    c.append(f'<ellipse cx="110" cy="720" rx="30" ry="16" fill="#ffffff" stroke="#777" '
+             f'stroke-width="2" stroke-dasharray="12 8"/>')
+    c.append(texto(160, 726, "atributo derivado (no se guarda)", 20, anchor="start"))
+    c.append(texto(80, 758, "La clave va subrayada.", 20, anchor="start", italic=True))
+    return W, H, "\n".join(c)
+
+
+FIGURAS = {"arquitectura": arquitectura, "er_servipass": er}
 
 
 def main():

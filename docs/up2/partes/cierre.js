@@ -26,7 +26,7 @@ const CIERRE = [
     [`Avería o falta del equipamiento de la maqueta de laboratorio`, `Media`, `Medio`, `Equipos de gama baja pero duplicados en lo esencial, y configuraciones guardadas en el repositorio`, `Virtualización del servidor y del cliente en un portátil para no detener las pruebas de software`],
     [`Pérdida del trabajo hecho`, `Baja`, `Muy alto`, `Todo en el repositorio con copia en dos sitios, y la propia política de copias del apartado 7.4 aplicada al proyecto`, `Restauración desde la copia y reconstrucción desde el historial`],
     [`Cambio normativo durante el curso que afecte a la facturación`, `Media`, `Medio`, `Vigilancia tecnológica del apartado 11.5: revisión mensual de las publicaciones oficiales`, `La licencia incluye las actualizaciones legales: se replanifica como tarea prioritaria y se documenta el cambio`],
-    [`Defensa oral mal preparada: el documento es bueno y la exposición no`, `Media`, `Alto`, `La defensa pesa un 20 %: dos simulacros cronometrados con público y guion escrito`, `Reparto de la exposición por áreas, de modo que cada socio defienda lo que ha hecho`],
+    [`Defensa oral mal preparada: el documento es bueno y la exposición no`, `Media`, `Muy alto`, `La exposición pesa el **80 %** de la nota del reto (IES Conselleria, 2026a): guion escrito y dos simulacros cronometrados con público`, `Reparto de la exposición por áreas, de modo que cada socio defienda lo que ha hecho`],
   ], [2500, 700, 800, 2600, 2426], `Nota. Elaboración propia. La probabilidad y el impacto son una estimación del equipo, no una medida.`],
 
   ['h1', `16. Conclusiones`],

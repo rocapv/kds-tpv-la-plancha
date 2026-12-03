@@ -19,9 +19,9 @@
 <text x="566" y="241" text-anchor="middle" font-size="19" font-weight="bold" fill="#ffffff">PAX</text>
 <rect x="350" y="290" width="270" height="190" rx="14" fill="#FDEBD9" stroke="#999999" stroke-width="3"/>
 <text x="485.0" y="328" text-anchor="middle" font-size="23" font-weight="bold" fill="#222222">Conmutador gestionable</text>
-<text x="485.0" y="358" text-anchor="middle" font-size="21" fill="#222222">VLAN 10 · negocio</text>
-<text x="485.0" y="385" text-anchor="middle" font-size="21" fill="#222222">VLAN 20 · clientes</text>
-<text x="485.0" y="412" text-anchor="middle" font-size="21" fill="#222222">VLAN 30 · cámaras</text>
+<text x="485.0" y="358" text-anchor="middle" font-size="21" fill="#222222">VLAN 10 negocio · 20 cocina</text>
+<text x="485.0" y="385" text-anchor="middle" font-size="21" fill="#222222">VLAN 30 cámaras · 40 invitados</text>
+<text x="485.0" y="412" text-anchor="middle" font-size="21" fill="#222222">VLAN 99 gestión · 999 nativa</text>
 <rect x="532" y="440" width="68" height="28" rx="8" fill="#E67E22"/>
 <text x="566" y="461" text-anchor="middle" font-size="19" font-weight="bold" fill="#ffffff">FHW</text>
 <rect x="458" y="440" width="68" height="28" rx="8" fill="#E67E22"/>
@@ -63,7 +63,7 @@
 <rect x="1090" y="430" width="420" height="190" rx="14" fill="#F2F2F2" stroke="#999999" stroke-width="3"/>
 <text x="1300.0" y="468" text-anchor="middle" font-size="26" font-weight="bold" fill="#222222">Clientes: carta digital</text>
 <text x="1300.0" y="498" text-anchor="middle" font-size="21" fill="#222222">se abre con el móvil desde la mesa</text>
-<text x="1300.0" y="525" text-anchor="middle" font-size="21" fill="#222222">wifi de clientes, aislado del negocio</text>
+<text x="1300.0" y="525" text-anchor="middle" font-size="21" fill="#222222">VLAN de invitados, aislada del negocio</text>
 <rect x="1422" y="580" width="68" height="28" rx="8" fill="#E67E22"/>
 <text x="1456" y="601" text-anchor="middle" font-size="19" font-weight="bold" fill="#ffffff">PAX</text>
 <rect x="1348" y="580" width="68" height="28" rx="8" fill="#E67E22"/>

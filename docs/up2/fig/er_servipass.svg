@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1020" viewBox="0 0 1600 1020" font-family="Liberation Sans, Arial, sans-serif">
+<defs><marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#555555"/></marker></defs>
+<rect width="1600" height="1020" fill="#ffffff"/>
+<rect x="60" y="60" width="230" height="90" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<text x="175.0" y="115.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">MESA</text>
+<rect x="60" y="300" width="230" height="90" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<text x="175.0" y="355.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">EMPLEADO</text>
+<rect x="770" y="150" width="280" height="110" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<text x="910.0" y="215.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">PEDIDO</text>
+<rect x="770" y="500" width="280" height="110" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<rect x="779" y="509" width="262" height="92" fill="none" stroke="#555" stroke-width="2.5"/>
+<text x="910.0" y="565.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">LÍNEA</text>
+<rect x="1340" y="150" width="230" height="90" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<text x="1455.0" y="205.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">CATEGORÍA</text>
+<rect x="1340" y="430" width="230" height="110" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<text x="1455.0" y="495.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">PRODUCTO</text>
+<rect x="470" y="860" width="260" height="100" fill="#F2F2F2" stroke="#555" stroke-width="3"/>
+<text x="600.0" y="920.0" text-anchor="middle" font-size="27" font-weight="bold" fill="#222222">PAGO</text>
+<path d="M 490 50 L 600 105 L 490 160 L 380 105 Z" fill="#FDEBD9" stroke="#E67E22" stroke-width="3"/>
+<text x="490" y="113" text-anchor="middle" font-size="22" font-weight="bold" fill="#222222">ocupa</text>
+<path d="M 490 293 L 590 345 L 490 397 L 390 345 Z" fill="#FDEBD9" stroke="#E67E22" stroke-width="3"/>
+<text x="490" y="353" text-anchor="middle" font-size="22" font-weight="bold" fill="#222222">atiende</text>
+<path d="M 910 325 L 1020 380 L 910 435 L 800 380 Z" fill="#FDEBD9" stroke="#E67E22" stroke-width="3"/>
+<path d="M 910 334.9 L 1000.2 380 L 910 425.1 L 819.8 380 Z" fill="none" stroke="#E67E22" stroke-width="2.5"/>
+<text x="910" y="388" text-anchor="middle" font-size="22" font-weight="bold" fill="#222222">contiene</text>
+<path d="M 1180 503 L 1280 555 L 1180 607 L 1080 555 Z" fill="#FDEBD9" stroke="#E67E22" stroke-width="3"/>
+<text x="1180" y="563" text-anchor="middle" font-size="22" font-weight="bold" fill="#222222">es de</text>
+<path d="M 1455 278 L 1565 330 L 1455 382 L 1345 330 Z" fill="#FDEBD9" stroke="#E67E22" stroke-width="3"/>
+<text x="1455" y="338" text-anchor="middle" font-size="22" font-weight="bold" fill="#222222">clasifica</text>
+<path d="M 620 648 L 715 700 L 620 752 L 525 700 Z" fill="#FDEBD9" stroke="#E67E22" stroke-width="3"/>
+<text x="620" y="708" text-anchor="middle" font-size="22" font-weight="bold" fill="#222222">salda</text>
+<ellipse cx="715" cy="55" rx="85" ry="36" fill="#ffffff" stroke="#777" stroke-width="2.5"/>
+<text x="715" y="62" text-anchor="middle" font-size="21" fill="#222222">núm</text>
+<path d="M 697.36 70 H 732.64" stroke="#222222" stroke-width="2.5"/>
+<ellipse cx="910" cy="55" rx="90" ry="36" fill="#ffffff" stroke="#777" stroke-width="2.5"/>
+<text x="910" y="62" text-anchor="middle" font-size="21" fill="#222222">fecha y hora</text>
+<ellipse cx="1120" cy="55" rx="90" ry="36" fill="#ffffff" stroke="#777" stroke-width="2.5" stroke-dasharray="13 9"/>
+<text x="1120" y="62" text-anchor="middle" font-size="21" fill="#222222">total</text>
+<ellipse cx="820" cy="740" rx="85" ry="36" fill="#ffffff" stroke="#777" stroke-width="2.5"/>
+<text x="820" y="747" text-anchor="middle" font-size="21" fill="#222222">cantidad</text>
+<ellipse cx="1010" cy="740" rx="80" ry="36" fill="#ffffff" stroke="#777" stroke-width="2.5"/>
+<text x="1010" y="747" text-anchor="middle" font-size="21" fill="#222222">notas</text>
+<path d="M 290 105 H 380" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 600 105 L 770 175" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 290 345 H 390" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 590 345 L 770 243" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 910 260 V 325" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 910 435 V 500" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 1050 555 H 1080" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 1280 555 H 1300 V 485 H 1340" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 1455 240 V 278" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 1455 382 V 430" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 770 230 H 620 V 648" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 620 752 V 815 H 600 V 860" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 715 91 L 790 150" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 910 91 V 150" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 1120 91 L 1010 150" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 850 610 L 820 704" stroke="#555555" stroke-width="2.5" fill="none"/>
+<path d="M 970 610 L 1010 704" stroke="#555555" stroke-width="2.5" fill="none"/>
+<text x="330" y="95" text-anchor="start" font-size="19" fill="#777777">(1,n)</text>
+<text x="700" y="190" text-anchor="start" font-size="19" fill="#777777">(0,1)</text>
+<text x="340" y="335" text-anchor="start" font-size="19" fill="#777777">(1,n)</text>
+<text x="690" y="300" text-anchor="start" font-size="19" fill="#777777">(1,1)</text>
+<text x="935" y="300" text-anchor="start" font-size="19" fill="#777777">(1,1)</text>
+<text x="935" y="468" text-anchor="start" font-size="19" fill="#777777">(1,n)</text>
+<text x="1062" y="530" text-anchor="start" font-size="19" fill="#777777">(1,1)</text>
+<text x="1312" y="612" text-anchor="start" font-size="19" fill="#777777">(1,n)</text>
+<text x="1478" y="262" text-anchor="start" font-size="19" fill="#777777">(1,n)</text>
+<text x="1478" y="408" text-anchor="start" font-size="19" fill="#777777">(1,1)</text>
+<text x="645" y="470" text-anchor="start" font-size="19" fill="#777777">(1,1)</text>
+<text x="645" y="800" text-anchor="start" font-size="19" fill="#777777">(1,n)</text>
+<rect x="60" y="560" width="470" height="210" rx="14" fill="#ffffff" stroke="#999999" stroke-width="2.5"/>
+<text x="80" y="600" text-anchor="start" font-size="23" font-weight="bold" fill="#222222">Notación</text>
+<rect x="80" y="620" width="60" height="30" fill="#F2F2F2" stroke="#555" stroke-width="2"/>
+<text x="160" y="642" text-anchor="start" font-size="20" fill="#222222">entidad</text>
+<rect x="80" y="662" width="60" height="30" fill="#F2F2F2" stroke="#555" stroke-width="2"/>
+<rect x="86" y="668" width="48" height="18" fill="none" stroke="#555" stroke-width="2"/>
+<text x="160" y="684" text-anchor="start" font-size="20" fill="#222222">entidad débil</text>
+<ellipse cx="110" cy="720" rx="30" ry="16" fill="#ffffff" stroke="#777" stroke-width="2" stroke-dasharray="12 8"/>
+<text x="160" y="726" text-anchor="start" font-size="20" fill="#222222">atributo derivado (no se guarda)</text>
+<text x="80" y="758" text-anchor="start" font-size="20" font-style="italic" fill="#222222">La clave va subrayada.</text>
+</svg>
