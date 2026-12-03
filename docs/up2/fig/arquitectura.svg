@@ -91,7 +91,7 @@
 <text x="586" y="791" text-anchor="middle" font-size="19" font-weight="bold" fill="#ffffff">ISO</text>
 <rect x="330" y="840" width="310" height="110" rx="14" fill="#F2F2F2" stroke="#999999" stroke-width="3"/>
 <text x="485.0" y="878" text-anchor="middle" font-size="24" font-weight="bold" fill="#222222">Copia fuera del local</text>
-<text x="485.0" y="908" text-anchor="middle" font-size="21" fill="#222222">cifrada, semanal</text>
+<text x="485.0" y="908" text-anchor="middle" font-size="21" fill="#222222">cifrada, semanal (propuesta)</text>
 <rect x="552" y="910" width="68" height="28" rx="8" fill="#E67E22"/>
 <text x="586" y="931" text-anchor="middle" font-size="19" font-weight="bold" fill="#ffffff">ISO</text>
 <path d="M 700 200 H 665 V 755 H 640" stroke="#555555" stroke-width="3" fill="none" marker-end="url(#f)"/>

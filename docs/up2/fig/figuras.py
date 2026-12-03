@@ -117,7 +117,7 @@ def arquitectura():
 
     # copias
     c.append(caja(330, 700, 310, 110, "Copia en el local", ("disco externo, diaria",), ("ISO",), size=24))
-    c.append(caja(330, 840, 310, 110, "Copia fuera del local", ("cifrada, semanal",), ("ISO",), size=24))
+    c.append(caja(330, 840, 310, 110, "Copia fuera del local", ("cifrada, semanal (propuesta)",), ("ISO",), size=24))
     c.append(linea("M 700 200 H 665 V 755 H 640", flecha=True))
     c.append(linea("M 485 810 V 840", dash="8 6", flecha=True))
 
