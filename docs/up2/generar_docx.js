@@ -99,6 +99,39 @@ const lista = (items) => items.map((t) => new Paragraph({ numbering: { reference
 // Referencia APA: sangría francesa de 1,27 cm; el título en cursiva va marcado con *…*
 const referencia = (t) => new Paragraph({ indent: { left: SANGRIA, hanging: SANGRIA }, children: runs(t) });
 
+// Referencias cruzadas automáticas. En el texto se escribe {{t:Título exacto de la tabla}} o
+// {{f:Título exacto de la figura}} y aquí se sustituye por su número, que depende del orden en que
+// aparecen. Con cuarenta tablas, numerarlas a mano es garantía de error: si se mueve un apartado,
+// las referencias se reordenan solas. Un título que no existe detiene la generación.
+const NUM = { t: new Map(), f: new Map() };
+(function numerar() {
+  let t = 0, f = 0;
+  for (const b of CUERPO) {
+    if (b[0] === 'table') NUM.t.set(b[1], ++t);
+    else if (b[0] === 'fig') NUM.f.set(b[1], ++f);
+  }
+})();
+function refs(texto) {
+  return String(texto).replace(/\{\{([tf]):([^}]+)\}\}/g, (_, tipo, titulo) => {
+    const n = NUM[tipo].get(titulo);
+    if (!n) {
+      console.error(`referencia rota: {{${tipo}:${titulo}}} no corresponde a ninguna ${tipo === 't' ? 'tabla' : 'figura'}`);
+      process.exitCode = 1;
+      return '??';
+    }
+    return String(n);
+  });
+}
+// Se resuelven antes de maquetar, en todo el texto del documento (párrafos, tablas y notas).
+for (const b of CUERPO) {
+  for (let i = 1; i < b.length; i++) {
+    if (typeof b[i] === 'string') b[i] = refs(b[i]);
+    else if (Array.isArray(b[i])) {
+      b[i] = b[i].map((x) => (typeof x === 'string' ? refs(x) : Array.isArray(x) ? x.map((y) => (typeof y === 'string' ? refs(y) : y)) : x));
+    }
+  }
+}
+
 function cuerpo() {
   const out = [];
   for (const b of CUERPO) {

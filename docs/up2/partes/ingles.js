@@ -96,7 +96,7 @@ const FUENTES_BLOQUES = [
     [`UEFI Forum (2024). *Unified Extensible Firmware Interface Specification*, 2.11.`, `El arranque del servidor y del puesto de caja, y por qué el particionado es el que es`],
     [`Debian Project (2026). *Debian Policy Manual*, 4.7.4.1.`, `Rutas, paquetes y servicios del servidor del local`],
     [`Codd, E. F. (1970). «A relational model of data for large shared data banks». *Communications of the ACM, 13*(6), 377-387.`, `El documento fundacional del modelo relacional y de la primera forma normal, citado en el apartado 5`],
-    [`Chen, P. P.-S. (1976). «The entity-relationship model: toward a unified view of data». *ACM TODS, 1*(1), 9-36.`, `El modelo entidad-relación y su notación, la de la figura 2`],
+    [`Chen, P. P.-S. (1976). «The entity-relationship model: toward a unified view of data». *ACM TODS, 1*(1), 9-36.`, `El modelo entidad-relación y su notación, la de la figura {{f:Diagrama entidad-relación del núcleo del sistema, en notación de Chen}}`],
     [`MariaDB. *MariaDB Server Documentation*. mariadb.com/docs/server/`, `Las órdenes de creación de la base de datos, el volcado y el registro binario de las copias`],
     [`Seiko Epson. *ESC/POS Command Reference*.`, `Las órdenes de la impresora de tickets. **Se referencia pero no se reproduce**: el fabricante declara su contenido como patentado`],
     [`Raspberry Pi Ltd. *Raspberry Pi 5 Product Brief*.`, `**Corrección**: no existe una hoja de características con ese nombre; lo que publica el fabricante es un resumen de producto`],

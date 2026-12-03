@@ -222,7 +222,49 @@ def er():
     return W, H, "\n".join(c)
 
 
-FIGURAS = {"arquitectura": arquitectura, "er_servipass": er}
+# --------------------------------------------------------------- figura: cronograma del curso
+def cronograma():
+    W, H = 1600, 760
+    c = []
+    x0, x1 = 400, 1270
+    meses = ["sep", "oct", "nov", "dic", "ene", "feb", "mar", "abr", "may", "jun"]
+    ancho = (x1 - x0) / len(meses)
+    # eje
+    for i, m in enumerate(meses):
+        x = x0 + i * ancho
+        c.append(linea(f"M {x} 120 V 740", color="#e4e4e4", w=2))
+        c.append(texto(x + ancho / 2, 100, m, 23, color="#555555"))
+    c.append(linea(f"M {x1} 120 V 740", color="#e4e4e4", w=2))
+    # trimestres
+    for ini, fin, nom in [(0, 4, "1.er trimestre"), (4, 7, "2.º trimestre"), (7, 10, "3.er trimestre")]:
+        a, b = x0 + ini * ancho, x0 + fin * ancho
+        c.append(f'<rect x="{a}" y="46" width="{b - a - 6}" height="36" rx="8" fill="#FDEBD9"/>')
+        c.append(texto((a + b) / 2, 72, nom, 22, bold=True, color="#9a5a12"))
+
+    filas = [
+        ("Entorno y necesidades (UP1)", 0, 3, NARANJA, "Informe del Reto 1"),
+        ("Herramientas del proyecto (UP2)", 2.6, 4, NARANJA, "Este documento"),
+        ("Base de datos del local", 4, 5.6, "#7aa6c2", "Esquema normalizado"),
+        ("Red segmentada y documentada", 4.3, 6, "#7aa6c2", "Plan IP y plano"),
+        ("Servidor: instalación y copias", 4.6, 6.4, "#7aa6c2", "Restauración probada"),
+        ("Carta digital y pantalla de cocina", 5, 6.6, "#7aa6c2", "Interfaces navegables"),
+        ("Registro de facturación en XML", 6, 7, "#7aa6c2", "Documento y esquema"),
+        ("Integración en la maqueta", 7, 8.4, "#8fbf7a", "Instalación reproducible"),
+        ("Medición: corte y restauración", 8, 9, "#8fbf7a", "Actas cronometradas"),
+        ("Documentación de entrega", 8.4, 9.4, "#8fbf7a", "Carpeta del cliente"),
+        ("Ensayos de la defensa", 9, 10, "#c28a7a", "Dos simulacros"),
+    ]
+    y = 150
+    for nom, ini, fin, color, entregable in filas:
+        a, b = x0 + ini * ancho, x0 + fin * ancho
+        c.append(texto(385, y + 22, nom, 21, anchor="end"))
+        c.append(f'<rect x="{a}" y="{y}" width="{b - a}" height="30" rx="9" fill="{color}"/>')
+        c.append(texto(b + 14, y + 22, entregable, 18, anchor="start", color="#666666", italic=True))
+        y += 54
+    return W, H, "\n".join(c)
+
+
+FIGURAS = {"arquitectura": arquitectura, "er_servipass": er, "cronograma": cronograma}
 
 
 def main():

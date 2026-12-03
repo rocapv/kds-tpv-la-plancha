@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="760" viewBox="0 0 1600 760" font-family="Liberation Sans, Arial, sans-serif">
+<defs><marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#555555"/></marker></defs>
+<rect width="1600" height="760" fill="#ffffff"/>
+<path d="M 400.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="443.5" y="100" text-anchor="middle" font-size="23" fill="#555555">sep</text>
+<path d="M 487.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="530.5" y="100" text-anchor="middle" font-size="23" fill="#555555">oct</text>
+<path d="M 574.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="617.5" y="100" text-anchor="middle" font-size="23" fill="#555555">nov</text>
+<path d="M 661.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="704.5" y="100" text-anchor="middle" font-size="23" fill="#555555">dic</text>
+<path d="M 748.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="791.5" y="100" text-anchor="middle" font-size="23" fill="#555555">ene</text>
+<path d="M 835.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="878.5" y="100" text-anchor="middle" font-size="23" fill="#555555">feb</text>
+<path d="M 922.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="965.5" y="100" text-anchor="middle" font-size="23" fill="#555555">mar</text>
+<path d="M 1009.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="1052.5" y="100" text-anchor="middle" font-size="23" fill="#555555">abr</text>
+<path d="M 1096.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="1139.5" y="100" text-anchor="middle" font-size="23" fill="#555555">may</text>
+<path d="M 1183.0 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<text x="1226.5" y="100" text-anchor="middle" font-size="23" fill="#555555">jun</text>
+<path d="M 1270 120 V 740" stroke="#e4e4e4" stroke-width="2" fill="none"/>
+<rect x="400.0" y="46" width="342.0" height="36" rx="8" fill="#FDEBD9"/>
+<text x="574.0" y="72" text-anchor="middle" font-size="22" font-weight="bold" fill="#9a5a12">1.er trimestre</text>
+<rect x="748.0" y="46" width="255.0" height="36" rx="8" fill="#FDEBD9"/>
+<text x="878.5" y="72" text-anchor="middle" font-size="22" font-weight="bold" fill="#9a5a12">2.º trimestre</text>
+<rect x="1009.0" y="46" width="255.0" height="36" rx="8" fill="#FDEBD9"/>
+<text x="1139.5" y="72" text-anchor="middle" font-size="22" font-weight="bold" fill="#9a5a12">3.er trimestre</text>
+<text x="385" y="172" text-anchor="end" font-size="21" fill="#222222">Entorno y necesidades (UP1)</text>
+<rect x="400.0" y="150" width="261.0" height="30" rx="9" fill="#E67E22"/>
+<text x="675.0" y="172" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Informe del Reto 1</text>
+<text x="385" y="226" text-anchor="end" font-size="21" fill="#222222">Herramientas del proyecto (UP2)</text>
+<rect x="626.2" y="204" width="121.79999999999995" height="30" rx="9" fill="#E67E22"/>
+<text x="762.0" y="226" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Este documento</text>
+<text x="385" y="280" text-anchor="end" font-size="21" fill="#222222">Base de datos del local</text>
+<rect x="748.0" y="258" width="139.20000000000005" height="30" rx="9" fill="#7aa6c2"/>
+<text x="901.2" y="280" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Esquema normalizado</text>
+<text x="385" y="334" text-anchor="end" font-size="21" fill="#222222">Red segmentada y documentada</text>
+<rect x="774.0999999999999" y="312" width="147.9000000000001" height="30" rx="9" fill="#7aa6c2"/>
+<text x="936.0" y="334" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Plan IP y plano</text>
+<text x="385" y="388" text-anchor="end" font-size="21" fill="#222222">Servidor: instalación y copias</text>
+<rect x="800.2" y="366" width="156.60000000000002" height="30" rx="9" fill="#7aa6c2"/>
+<text x="970.8000000000001" y="388" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Restauración probada</text>
+<text x="385" y="442" text-anchor="end" font-size="21" fill="#222222">Carta digital y pantalla de cocina</text>
+<rect x="835.0" y="420" width="139.19999999999993" height="30" rx="9" fill="#7aa6c2"/>
+<text x="988.1999999999999" y="442" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Interfaces navegables</text>
+<text x="385" y="496" text-anchor="end" font-size="21" fill="#222222">Registro de facturación en XML</text>
+<rect x="922.0" y="474" width="87.0" height="30" rx="9" fill="#7aa6c2"/>
+<text x="1023.0" y="496" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Documento y esquema</text>
+<text x="385" y="550" text-anchor="end" font-size="21" fill="#222222">Integración en la maqueta</text>
+<rect x="1009.0" y="528" width="121.80000000000018" height="30" rx="9" fill="#8fbf7a"/>
+<text x="1144.8000000000002" y="550" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Instalación reproducible</text>
+<text x="385" y="604" text-anchor="end" font-size="21" fill="#222222">Medición: corte y restauración</text>
+<rect x="1096.0" y="582" width="87.0" height="30" rx="9" fill="#8fbf7a"/>
+<text x="1197.0" y="604" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Actas cronometradas</text>
+<text x="385" y="658" text-anchor="end" font-size="21" fill="#222222">Documentación de entrega</text>
+<rect x="1130.8000000000002" y="636" width="87.0" height="30" rx="9" fill="#8fbf7a"/>
+<text x="1231.8000000000002" y="658" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Carpeta del cliente</text>
+<text x="385" y="712" text-anchor="end" font-size="21" fill="#222222">Ensayos de la defensa</text>
+<rect x="1183.0" y="690" width="87.0" height="30" rx="9" fill="#c28a7a"/>
+<text x="1284.0" y="712" text-anchor="start" font-size="18" font-style="italic" fill="#666666">Dos simulacros</text>
+</svg>

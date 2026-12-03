@@ -44,8 +44,10 @@ def main():
 
     # 3: índice paginado
     indice = next((t for t in paginas[:4] if "Índice" in t), "")
-    if indice and re.search(r"\n\s*\d+\s*$", indice.strip()) is None and not re.search(r"\t\d+", indice):
-        avisos.append("el índice puede no estar paginado: revisa que actualizar.py haya corrido")
+    if not indice:
+        fallos.append("no encuentro el índice en las primeras páginas")
+    elif len(re.findall(r"\.{3,}\s*\d+", indice)) < 10:
+        fallos.append("el índice no está paginado: hay que pasar actualizar.py por el .docx")
 
     # 4: borradores
     for marca in ("Pendiente.", "TODO", "XXX", "Lorem ipsum", "[completar]"):
@@ -58,8 +60,12 @@ def main():
         vistas = sorted({int(m) for m in re.findall(rf"{T} (\d+)\n", texto)})
         if vistas and vistas != list(range(1, len(vistas) + 1)):
             fallos.append(f"la numeración de las {tipo}s tiene saltos: {vistas}")
-        for n in vistas:
-            if not re.search(rf"\b(la|las|ver|en la) {tipo} {n}\b", texto, re.I):
+        # Las tablas de los apéndices no se citan en la prosa: son el apéndice en sí.
+        corte = texto.find("Apéndice A.")
+        cuerpo_txt = texto[:corte] if corte > 0 else texto
+        del_cuerpo = sorted({int(m) for m in re.findall(rf"{T} (\d+)\n", cuerpo_txt)})
+        for n in del_cuerpo:
+            if not re.search(rf"\b(la|las|ver|en la|y la) {tipo}s? {n}\b", cuerpo_txt, re.I):
                 avisos.append(f"la {tipo} {n} no se cita en el texto")
 
     print(f"{PDF.name}: {doc.page_count} páginas")
