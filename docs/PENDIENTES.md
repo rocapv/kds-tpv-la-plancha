@@ -360,6 +360,25 @@ Tres cosas más que conviene saber:
   manda de más. Si algún día el enlace lo nota (una completa son cientos de KB), lo que hay que
   hacer es usar `rsync`, que salta solo lo que no ha cambiado, y comprobarlo con `qa_copias.sh`.
 
+## `GET /api/ajustes` sirve la tabla entera a cualquiera con sesión (31/12/2026)
+
+Anotado al hacer el bloque 2 y **no arreglado a propósito**: no es de ese bloque y tocarlo de paso
+significaría revisar todas las pantallas que lo leen.
+
+`ver_ajustes()` pide solo `Depends(usuario)`, así que **cualquier sesión válida se lleva los
+sesenta y pico ajustes del local**: la cocina, la pantalla de recogida y cualquiera que haya
+entrado con un PIN de cuatro cifras. Dentro van, entre otras cosas, los umbrales del freno del
+acceso (`freno_*`, o sea el mapa de cuántos intentos hacen falta para que salte), el NIF del
+emisor, los topes de pedido desde el móvil del cliente y los datos de alta de la pasarela
+(`pasarela_comercio`, `pasarela_terminal`). No hay contraseñas —la clave de firma de la pasarela se
+sacó a una variable de entorno justamente por esto— pero sigue siendo más de lo que necesita una
+pantalla de cocina para pintar tarjetas.
+
+**Lo que hay que hacer**: que el endpoint devuelva solo lo que cada rol necesita (las pantallas
+usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la tabla entera para
+gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
+más deja el TPV pintando mal y sin avisar.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»

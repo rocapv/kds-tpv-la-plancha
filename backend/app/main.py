@@ -94,6 +94,11 @@ class Hub:
 
 hub = Hub()
 
+# La pasarela avisa por el WebSocket cuando un cobro queda autorizado, para que las mesas se
+# refresquen solas. El aviso se conecta desde aquí porque el hub vive en este fichero y
+# `pasarela.py` no puede importarlo sin dar la vuelta entera (ver `pasarela.conectar_aviso`).
+pasarela.conectar_aviso(hub.emitir)
+
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket, token: str | None = None):

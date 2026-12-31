@@ -1,2 +1,6 @@
 pytest==8.*
 httpx==0.27.*
+# Validador de esquemas XSD: la biblioteca estándar no sabe validar XML contra su esquema.
+# Sin él, `test_gestoria.py` se SALTA la prueba del libro de facturas en vez de fallar, que es
+# justo el tipo de prueba de adorno que no sirve de nada (usa `pytest.importorskip`).
+lxml==5.*
