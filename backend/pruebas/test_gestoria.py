@@ -17,11 +17,14 @@ import pytest
 
 from conftest import mesa_libre
 
-# `lxml` trae el validador de esquemas; la biblioteca estándar no sabe validar XSD. Está en los
-# paquetes del sistema de Raspa, que es donde se corren las pruebas. Si algún día faltara, esto
-# avisa de que falta en vez de dar por buena una validación que no se ha hecho.
-etree = pytest.importorskip("lxml.etree",
-                            reason="hace falta lxml para validar el XML contra el esquema")
+# `lxml` trae el validador de esquemas; la biblioteca estándar no sabe validar XSD.
+#
+# Import pelado, y a propósito. Antes era un `pytest.importorskip`, que parecía prudente y era lo
+# contrario: en una máquina sin `lxml` las veintidós pruebas de este fichero DESAPARECÍAN y la
+# suite salía en verde igual, de modo que la validación contra el esquema podía llevar meses sin
+# hacerse sin que nadie se enterara. Está declarado en `requirements-dev.txt` y lo instala
+# `deploy/pruebas_en_raspa.sh`: si falta, que falle a gritos al recoger las pruebas.
+from lxml import etree
 
 HOY = date.today().strftime("%Y-%m-%d")
 ESPACIO = "urn:burglarking:libro-facturas:1.0"
