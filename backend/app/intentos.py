@@ -41,7 +41,13 @@ def apuntar(ip: str | None, via: str, ok: bool, empleado_id: int | None = None,
 FRENADO = "Demasiados intentos seguidos. Vuelve a probar dentro de {segundos} s."
 
 POR_DEFECTO = {"freno_fallos": 5, "freno_espera_s": 2, "freno_espera_max_s": 60,
-               "freno_bloqueo_fallos": 12, "freno_bloqueo_min": 15, "freno_ventana_min": 60}
+               "freno_bloqueo_fallos": 12, "freno_bloqueo_min": 15, "freno_ventana_min": 60,
+               "freno_pin_fallos": 40, "freno_pin_min": 30}
+
+# Vías que cuentan como intento de entrar. `pin_frenado` queda fuera a propósito: es el rastro de
+# un PIN correcto negado por bloqueo, y si contara como fallo cada intento negado alargaría el
+# bloqueo y la persona no saldría nunca (ver 34_cadena_y_freno.sql).
+VIAS_QUE_CUENTAN = ("pin", "contrasena")
 
 
 def ajustes_del_freno() -> dict:
@@ -58,8 +64,14 @@ def ajustes_del_freno() -> dict:
 
 
 def fallos_seguidos(ip: str | None = None, empleado_id: int | None = None,
-                    ventana: int | None = None) -> dict:
+                    ventana: int | None = None, via: str | None = None) -> dict:
     """Fallos **desde la última entrada buena** del mismo sujeto, y hace cuánto fue el último.
+
+    `via` acota la cuenta a una sola puerta, y eso importa para el empleado: sin ello, una entrada
+    buena **con PIN** borraba la cuenta de fallos de CONTRASEÑA de esa persona, así que en un bar
+    —donde el PIN se teclea cada pocos minutos— el bloqueo por contraseña se reiniciaba solo una y
+    otra vez. La cuenta por dirección sí mezcla las dos vías a propósito: una entrada buena desde
+    esa IP significa que ahí hay alguien de la casa.
 
     Que se cuenten solo los posteriores al último acierto es lo que evita frenar al personal: la
     camarera que se equivoca tres veces a lo largo del turno acierta en medio, y la cuenta vuelve a
@@ -77,15 +89,43 @@ def fallos_seguidos(ip: str | None = None, empleado_id: int | None = None,
         donde, valor = "empleado_id <=> %s", empleado_id
     else:
         donde, valor = "ip <=> %s", ip
+    filtro_via = " AND via=%s" if via else " AND via IN ('pin','contrasena')"
+    args = [valor, ventana] + ([via] if via else [])
+    args += [valor] + ([via] if via else [])
     fila = q1(f"""SELECT COUNT(*) AS fallos,
                          COALESCE(TIMESTAMPDIFF(SECOND, MAX(cuando), NOW()), 0) AS hace
                   FROM empleado_intentos
                   WHERE NOT ok AND {donde}
-                    AND cuando >= NOW() - INTERVAL %s MINUTE
+                    AND cuando >= NOW() - INTERVAL %s MINUTE{filtro_via}
                     AND id > COALESCE((SELECT MAX(id) FROM empleado_intentos
-                                        WHERE ok AND {donde}), 0)""",
-              (valor, ventana, valor))
+                                        WHERE ok AND {donde}{filtro_via}), 0)""",
+              tuple(args))
     return {"fallos": int(fila["fallos"]), "hace": int(fila["hace"])}
+
+
+def fallos_de_pin_en_el_local() -> dict:
+    """Fallos de PIN de TODA la instalación dentro de la ventana, sin mirar de dónde vienen.
+
+    Es la tercera cuenta, y la que tapa el agujero de verdad del PIN: un fallo de PIN no sabe a
+    quién iba, así que por empleado no se puede contar, y por dirección quien tenga una lista de
+    direcciones tiene doce intentos por cuarto de hora **y por cada una**. Diez mil combinaciones
+    de cuatro cifras salían en horas.
+
+    **Un acierto no la borra**, al revés que las otras dos: el que acierta es la camarera y el que
+    falla es otro, y si un acierto la reiniciara bastaría con que el local estuviera trabajando
+    para dejar la puerta abierta. Decae sola con la ventana.
+    """
+    cfg = ajustes_del_freno()
+    fila = q1("""SELECT COUNT(*) AS fallos,
+                        COALESCE(TIMESTAMPDIFF(SECOND, MAX(cuando), NOW()), 0) AS hace
+                 FROM empleado_intentos
+                 WHERE NOT ok AND via='pin' AND cuando >= NOW() - INTERVAL %s MINUTE""",
+              (cfg["freno_ventana_min"],))
+    fallos, hace = int(fila["fallos"]), int(fila["hace"])
+    cerrado = fallos >= cfg["freno_pin_fallos"] and hace < cfg["freno_pin_min"] * 60
+    return {"fallos": fallos, "hace": hace, "cerrado_fuera": cerrado,
+            "umbral": cfg["freno_pin_fallos"],
+            "quedan": max(0, cfg["freno_pin_min"] * 60 - hace) if cerrado else 0}
 
 
 def _espera_de(fallos: int, cfg: dict) -> int:
@@ -115,7 +155,8 @@ def freno_de_empleado(empleado_id: int) -> dict | None:
     otros y sería él mismo la lista de empleados dados de alta.
     """
     cfg = ajustes_del_freno()
-    return _freno_de(fallos_seguidos(empleado_id=empleado_id, ventana=cfg["freno_ventana_min"]),
+    return _freno_de(fallos_seguidos(empleado_id=empleado_id, ventana=cfg["freno_ventana_min"],
+                                     via="contrasena"),
                      "empleado", cfg)
 
 
@@ -145,7 +186,7 @@ def cortado(f: dict) -> HTTPException:
                          headers={"Retry-After": str(f["segundos"])})
 
 
-def exigir_paso(ip: str | None, empleado_id: int | None = None) -> None:
+def exigir_paso(ip: str | None, empleado_id: int | None = None, via: str | None = None) -> None:
     """Corta con 429 si toca esperar. Se llama ANTES de mirar el PIN o la contraseña.
 
     Antes y no después a propósito: si la comprobación fuera después, acertar y fallar tardarían
@@ -155,6 +196,14 @@ def exigir_paso(ip: str | None, empleado_id: int | None = None) -> None:
     cada intento, que es justo lo que busca quien ataca. Con `Retry-After` el cliente honrado sabe
     cuándo volver y el deshonesto no puede ir más rápido igualmente.
     """
+    # El PIN, cerrado a lo que venga de fuera cuando el local entero lleva demasiados fallos de
+    # PIN. No se cierra para todos: desde la red del local se sigue entrando con cuatro cifras,
+    # que es lo que permite dejar esto puesto sin parar el servicio un viernes por la noche. Quien
+    # tenga que entrar desde fuera mientras tanto usa número de empleado y contraseña.
+    if via == "pin":
+        pin = fallos_de_pin_en_el_local()
+        if pin["cerrado_fuera"] and origen(ip) != "local":
+            raise cortado({"segundos": pin["quedan"]})
     f = freno(ip, empleado_id)
     if f:
         raise cortado(f)
@@ -171,19 +220,42 @@ def apuntar_el_frenazo(ip: str | None, empleado_id: int | None = None) -> None:
     for quien, clave in (("ip", None), ("empleado", empleado_id)):
         if quien == "empleado" and empleado_id is None:
             continue
+        # Las mismas cuentas que mira el freno, no otras parecidas: la del empleado solo las
+        # contraseñas (ver `freno_de_empleado`), la de la dirección las dos vías.
         cuenta = (fallos_seguidos(ip=ip, ventana=cfg["freno_ventana_min"]) if quien == "ip"
-                  else fallos_seguidos(empleado_id=clave, ventana=cfg["freno_ventana_min"]))
+                  else fallos_seguidos(empleado_id=clave, ventana=cfg["freno_ventana_min"],
+                                       via="contrasena"))
         fallos = cuenta["fallos"]
-        if fallos == cfg["freno_bloqueo_fallos"]:
-            auditoria.apuntar(None, auditoria.ACCESO_BLOQUEADO, "login",
-                              antes=f"{fallos} fallos seguidos",
-                              despues=f"bloqueado {cfg['freno_bloqueo_min']} min",
-                              detalle=f"por {quien}", empleado_id=empleado_id, ip=ip)
-        elif fallos == cfg["freno_fallos"]:
-            auditoria.apuntar(None, auditoria.ACCESO_FRENADO, "login",
-                              antes=f"{fallos} fallos seguidos",
-                              despues=f"espera de {_espera_de(fallos, cfg)} s",
-                              detalle=f"por {quien}", empleado_id=empleado_id, ip=ip)
+        # `>=` y no `==`: con dos fallos a la vez la cuenta puede saltar de 11 a 13 y, con la
+        # igualdad exacta, el bloqueo **no se apuntaba**. Para que `>=` no deje un renglón por
+        # intento se mira antes si ya hay uno de ese mismo suceso dentro de la ventana.
+        # Cada apunte lleva SU sujeto: el de la dirección va sin número de empleado y el del
+        # empleado con el suyo. Antes los dos llevaban el número, así que el registro decía dos
+        # veces que esa persona había quedado bloqueada cuando una de las dos veces hablaba de la
+        # dirección. Y el número de empleado que se tecleó ya está en `empleado_intentos`.
+        if fallos >= cfg["freno_bloqueo_fallos"]:
+            if not _ya_apuntado(auditoria.ACCESO_BLOQUEADO, ip, clave, quien, cfg):
+                auditoria.apuntar(None, auditoria.ACCESO_BLOQUEADO, "login",
+                                  antes=f"{fallos} fallos seguidos",
+                                  despues=f"bloqueado {cfg['freno_bloqueo_min']} min",
+                                  detalle=f"por {quien}", empleado_id=clave, ip=ip)
+        elif fallos >= cfg["freno_fallos"]:
+            if not _ya_apuntado(auditoria.ACCESO_FRENADO, ip, clave, quien, cfg):
+                auditoria.apuntar(None, auditoria.ACCESO_FRENADO, "login",
+                                  antes=f"{fallos} fallos seguidos",
+                                  despues=f"espera de {_espera_de(fallos, cfg)} s",
+                                  detalle=f"por {quien}", empleado_id=clave, ip=ip)
+
+
+def _ya_apuntado(accion: str, ip: str | None, empleado_id: int | None, quien: str,
+                 cfg: dict) -> bool:
+    """¿Hay ya un apunte de ese suceso, para ese sujeto, dentro de la ventana del bloqueo?"""
+    fila = q1("""SELECT 1 AS si FROM auditoria
+                 WHERE accion=%s AND objeto='login' AND detalle=%s AND ip <=> %s
+                   AND empleado_id <=> %s
+                   AND cuando >= NOW() - INTERVAL %s MINUTE LIMIT 1""",
+              (accion, f"por {quien}", ip, empleado_id, cfg["freno_bloqueo_min"]))
+    return bool(fila)
 
 
 def estado_del_freno() -> dict:
@@ -197,7 +269,7 @@ def estado_del_freno() -> dict:
         estado = freno(f["ip"])
         if estado:
             frenadas.append({"ip": f["ip"], "origen": origen(f["ip"]), **estado})
-    return {"ajustes": cfg, "frenadas": frenadas}
+    return {"ajustes": cfg, "frenadas": frenadas, "pin": fallos_de_pin_en_el_local()}
 
 
 def origen(ip: str | None) -> str:

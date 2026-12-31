@@ -204,6 +204,9 @@ $('#u-ok').onclick = async () => {
 
 // ─── Intentos de entrada: quién ha probado a entrar como personal, y desde dónde ───
 const ORIGEN = { local: 'red del local', internet: 'internet', desconocido: '¿?' };
+// `pin_frenado` es un PIN CORRECTO negado por bloqueo: no es un fallo más, es el suceso que hay
+// que mirar (alguien sabe un PIN bueno mientras esa persona está bloqueada).
+const VIA = { pin: 'PIN', contrasena: 'número y clave', pin_frenado: 'PIN bueno, bloqueado' };
 const fechaHora = f => f ? new Date(f).toLocaleString('es-ES', { day: '2-digit', month: '2-digit',
                                     hour: '2-digit', minute: '2-digit' }) : '';
 const origen = o => `<span class="estado origen-${esc(o)}">${esc(ORIGEN[o] || o)}</span>`;
@@ -238,7 +241,7 @@ async function cargarIntentos() {
         <td>${fechaHora(r.cuando)}</td>
         <td><code>${esc(r.ip || '—')}</code></td>
         <td>${origen(r.origen)}</td>
-        <td>${r.via === 'pin' ? 'PIN' : 'número y clave'}</td>
+        <td>${VIA[r.via] || r.via}</td>
         <td>${r.via === 'pin' ? '<span class="tenue">—</span>'
               : r.nombre ? `${esc(r.nombre)} <small class="tenue">(n.º ${String(r.empleado_id).padStart(4, '0')})</small>`
               : `<span class="tenue">n.º ${esc(r.empleado_id)}, no existe</span>`}</td>

@@ -350,7 +350,7 @@ def login(d: Login, request: Request, user_agent: str | None = Header(None)):
     via = "contrasena" if con_clave else "pin"
     # El freno (31_freno_acceso.sql) va ANTES de mirar el PIN o la contraseña: si fuera después,
     # acertar y fallar tardarían cosas distintas y el 429 solo saldría a veces.
-    intentos.exigir_paso(ip, d.empleado_id if con_clave else None)
+    intentos.exigir_paso(ip, d.empleado_id if con_clave else None, via=via)
     try:
         s = (abrir_sesion(None, user_agent, d.empleado_id, d.contrasena) if con_clave
              else abrir_sesion(d.pin, user_agent))
@@ -365,6 +365,15 @@ def login(d: Login, request: Request, user_agent: str | None = Header(None)):
     frenado = intentos.freno_de_empleado(s["id"])
     if frenado:
         cerrar_sesion(s["token"])
+        # Y queda rastro, que es lo que faltaba: un PIN CORRECTO de alguien bloqueado no aparecía
+        # en ninguna parte, ni en el registro de entradas ni en la auditoría, y es justo el suceso
+        # que hay que poder ver —alguien sabe un PIN bueno mientras esa persona está bloqueada—.
+        # Se apunta con su propia vía (`pin_frenado`) para que no cuente como un fallo más: si
+        # contara, cada intento negado alargaría el bloqueo y no saldría nunca.
+        intentos.apuntar(ip, "pin_frenado", False, s["id"], user_agent)
+        auditoria.apuntar(None, auditoria.ACCESO_BLOQUEADO, "login",
+                          antes="PIN correcto", despues="negado por bloqueo",
+                          detalle=f"por empleado ({s['nombre']})", empleado_id=s["id"], ip=ip)
         raise intentos.cortado(frenado)
     intentos.apuntar(ip, via, True, s["id"], user_agent)
     return s

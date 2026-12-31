@@ -142,9 +142,21 @@ def usuario(request: Request,
             x_token: str | None = Header(None)) -> dict:
     """Devuelve el empleado de la sesión o corta con 401.
 
-    Lleva de paso la IP real de la conexión (`u["ip"]`), que es lo que la auditoría tiene que
-    apuntar. Se saca aquí y no en cada endpoint para que no se pueda olvidar en ninguno, y se coge
-    de `request.client`, nunca de una cabecera: `X-Forwarded-For` la escribe quien llama.
+    Lleva de paso la IP del cliente (`u["ip"]`), que es lo que la auditoría tiene que apuntar. Se
+    saca aquí y no en cada endpoint para que no se pueda olvidar en ninguno.
+
+    **De dónde sale esa IP, dicho con precisión**, porque antes aquí ponía «nunca de una cabecera»
+    y eso era engañoso: `request.client` lo rellena uvicorn, y uvicorn SÍ hace caso de
+    `X-Forwarded-For` cuando la petición viene de una dirección que tiene por de confianza
+    (`--forwarded-allow-ips`, que por omisión es solo `127.0.0.1`). Es lo que hay que querer con
+    un nginx o un Apache delante, como en Raspa: si no, todas las peticiones parecerían venir del
+    propio servidor y el freno por IP no distinguiría a nadie.
+
+    Lo que hay que saber es el precio: **el día que alguien arranque uvicorn con
+    `--forwarded-allow-ips='*'`, cualquiera podrá escribir la IP que quiera en una cabecera** y el
+    freno por dirección de `31_freno_acceso.sql` y la IP de la auditoría pasarán a ser lo que diga
+    el atacante. Esa lista de direcciones de confianza es parte de la seguridad del sistema, no un
+    detalle de despliegue.
     """
     token = _token_de(authorization, x_token)
     if not token:

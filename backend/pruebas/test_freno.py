@@ -15,6 +15,7 @@ no, cada prueba duraría un cuarto de hora) y el paso del tiempo se simula envej
 registro (una prueba no puede esperar diez minutos).
 """
 import re
+import time
 
 import pytest
 
@@ -82,7 +83,8 @@ def freno_corto(cliente, encargado):
     # con cuatro suites a la vez, dos intentos y una consulta tardan más de eso y la prueba fallaría
     # sin que nada estuviera roto.
     cortos = {"freno_fallos": "2", "freno_espera_s": "30", "freno_espera_max_s": "60",
-              "freno_bloqueo_fallos": "4", "freno_bloqueo_min": "10", "freno_ventana_min": "60"}
+              "freno_bloqueo_fallos": "4", "freno_bloqueo_min": "10", "freno_ventana_min": "60",
+              "freno_pin_fallos": "8", "freno_pin_min": "30"}
     antes = cliente.get("/api/ajustes", headers=encargado).json()
     for clave, valor in cortos.items():
         r = cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": valor})
@@ -232,21 +234,123 @@ def test_un_pin_bueno_de_un_empleado_bloqueado_no_abre_sesion(cliente, camarero,
         "un intento frenado no puede dejar una sesión abierta detrás"
 
 
+# ─────────────── El PIN, que no se puede probar a ciegas ───────────────
+def test_el_pin_se_cierra_a_internet_cuando_el_local_lleva_demasiados_fallos(cliente, freno_corto):
+    """El agujero de verdad del PIN: rotar direcciones.
+
+    Un fallo de PIN no sabe a quién iba, así que por empleado no se cuenta, y por dirección quien
+    tenga una lista de IP tiene doce intentos por cuarto de hora **y por cada una**: diez mil
+    combinaciones de cuatro cifras salen en horas. La tercera cuenta —fallos de PIN de todo el
+    local, sin mirar de dónde vienen— cierra el PIN a lo que venga de fuera.
+
+    Los fallos se escriben a mano repartidos entre direcciones distintas, que es justo lo que no se
+    puede reproducir con el cliente de pruebas: sale siempre de «testclient».
+    """
+    db, intentos = _db(), _intentos()
+    for n in range(freno_corto["freno_pin_fallos"]):
+        db.q("INSERT INTO empleado_intentos (ip, via, ok) VALUES (%s,'pin',0)",
+             (f"203.0.113.{n % 250}",))
+    pin = intentos.fallos_de_pin_en_el_local()
+    assert pin["cerrado_fuera"] is True and pin["quedan"] > 0
+
+    # Desde fuera, ni con el PIN bueno.
+    r = cliente.post("/api/login", json={"pin": PIN_BUENO})
+    assert r.status_code == 429, r.text
+    # Pero desde la red del local se sigue entrando: si no, esto no se podría dejar puesto.
+    assert intentos.freno("192.168.1.40") is None
+    assert intentos.fallos_de_pin_en_el_local()["cerrado_fuera"] is True
+
+
+def test_un_acierto_no_borra_la_cuenta_global_de_pin(freno_corto):
+    """El que acierta es la camarera y el que falla es otro: si un acierto la reiniciara, bastaría
+    con que el local estuviera trabajando para dejar la puerta abierta."""
+    db, intentos = _db(), _intentos()
+    for n in range(freno_corto["freno_pin_fallos"]):
+        db.q("INSERT INTO empleado_intentos (ip, via, ok) VALUES (%s,'pin',0)", (f"198.51.100.{n % 250}",))
+    db.q("INSERT INTO empleado_intentos (ip, via, ok, empleado_id) VALUES ('192.168.1.40','pin',1,1)")
+    assert intentos.fallos_de_pin_en_el_local()["cerrado_fuera"] is True
+
+
+def test_una_entrada_buena_con_pin_no_borra_la_cuenta_de_contrasenas(cliente, camarero, freno_corto):
+    """En un bar el PIN se teclea cada pocos minutos: si contara, el bloqueo por contraseña se
+    reiniciaba solo una y otra vez y no bloqueaba nunca."""
+    laura = cliente.get("/api/yo", headers=camarero).json()["id"]
+    intentos = _intentos()
+    for _ in range(freno_corto["freno_bloqueo_fallos"]):
+        _fallar(cliente, 1, empleado_id=laura)
+        _envejecer(120)
+    assert intentos.freno_de_empleado(laura), "debería estar bloqueada por contraseña"
+    # Entra con el PIN desde la red del local (se apunta a mano: el cliente de pruebas no puede
+    # cambiar de dirección) y la cuenta de CONTRASEÑAS no se toca.
+    _db().q("INSERT INTO empleado_intentos (ip, via, ok, empleado_id) VALUES ('192.168.1.40','pin',1,%s)",
+            (laura,))
+    assert intentos.freno_de_empleado(laura), "un PIN bueno no puede borrar los fallos de contraseña"
+
+
+def test_un_pin_bueno_de_alguien_bloqueado_deja_rastro(cliente, camarero, freno_corto):
+    """Era el suceso que no se veía en ninguna parte: alguien sabe un PIN bueno mientras esa
+    persona está bloqueada."""
+    db = _db()
+    laura = cliente.get("/api/yo", headers=camarero).json()["id"]
+    for _ in range(freno_corto["freno_bloqueo_fallos"]):
+        _fallar(cliente, 1, empleado_id=laura)
+        _envejecer(120)
+    otro = db.q1("SELECT id FROM empleados WHERE id<>%s AND activo ORDER BY id LIMIT 1", (laura,))
+    db.q("INSERT INTO empleado_intentos (ip, via, ok, empleado_id) VALUES ('testclient','pin',1,%s)",
+         (otro["id"],))
+    tope_aud = db.q1("SELECT COALESCE(MAX(id),0) AS n FROM auditoria")["n"]
+
+    assert cliente.post("/api/login", json={"pin": PIN_BUENO}).status_code == 429
+    rastro = db.q1("""SELECT via, ok, empleado_id FROM empleado_intentos
+                      ORDER BY id DESC LIMIT 1""")
+    assert rastro["via"] == "pin_frenado" and not rastro["ok"] and rastro["empleado_id"] == laura
+    apunte = db.q1("""SELECT antes, despues FROM auditoria
+                      WHERE id > %s AND accion='acceso_bloqueado' ORDER BY id DESC LIMIT 1""",
+                   (tope_aud,))
+    assert apunte and apunte["antes"] == "PIN correcto"
+
+
+def test_el_rastro_del_pin_frenado_no_alarga_el_bloqueo(cliente, camarero, freno_corto):
+    """Si contara como un fallo más, cada intento negado alargaría el bloqueo y la persona no
+    saldría nunca. Por eso tiene vía propia y las cuentas lo excluyen."""
+    db, intentos = _db(), _intentos()
+    laura = cliente.get("/api/yo", headers=camarero).json()["id"]
+    antes = intentos.fallos_seguidos(empleado_id=laura, via="contrasena")["fallos"]
+    db.q("""INSERT INTO empleado_intentos (ip, via, ok, empleado_id)
+            VALUES ('testclient','pin_frenado',0,%s)""", (laura,))
+    assert intentos.fallos_seguidos(empleado_id=laura, via="contrasena")["fallos"] == antes
+    # Y tampoco cuenta como fallo de PIN: la vía es otra.
+    pin_antes = intentos.fallos_de_pin_en_el_local()["fallos"]
+    db.q("""INSERT INTO empleado_intentos (ip, via, ok, empleado_id)
+            VALUES ('testclient','pin_frenado',0,%s)""", (laura,))
+    assert intentos.fallos_de_pin_en_el_local()["fallos"] == pin_antes
+
+
 # ─────────────── Lo que queda escrito ───────────────
 def test_el_frenazo_y_el_bloqueo_quedan_en_la_auditoria(cliente, encargado, freno_corto):
+    """El salto de umbral queda apuntado, y una sola vez.
+
+    Dos cuidados en el montaje, los dos por la misma razón: **el registro de auditoría no se puede
+    limpiar** —ese es justamente el punto de la mejora 2—, así que una prueba que dependa de «aquí
+    todavía no hay ningún apunte de esto» no puede vaciarlo antes.
+
+      · Se mira solo lo apuntado de aquí en adelante, por `id`.
+      · Y se usa un NÚMERO DE EMPLEADO que no usa ninguna otra prueba. Si se usara el sujeto de
+        siempre («testclient», sin empleado), el apunte único por ventana que se añadió para que
+        `>=` no deje un renglón por intento lo habrían gastado ya las pruebas de más arriba, y esta
+        no vería nada. Eso fue exactamente lo que pasó la primera vez.
+    """
     db = _db()
+    numero = 555001
     db.q("DELETE FROM empleado_intentos")
-    # Se mira solo lo apuntado DE AQUÍ EN ADELANTE, por `id`. No se puede limpiar la tabla antes,
-    # como se hace con el registro de intentos, porque el registro de auditoría **no se puede
-    # borrar** (ese es justamente el punto de la mejora 2): las pruebas anteriores de este fichero
-    # ya han dejado sus frenazos ahí y contarlos todos no mediría nada.
     tope = db.q1("SELECT COALESCE(MAX(id),0) AS n FROM auditoria")["n"]
     for _ in range(freno_corto["freno_bloqueo_fallos"]):
-        _fallar(cliente, 1)
+        _fallar(cliente, 1, empleado_id=numero)
         _envejecer(120)
     hoy = db.q("""SELECT accion, antes, despues, detalle, ip FROM auditoria
                   WHERE id > %s AND accion IN ('acceso_frenado','acceso_bloqueado')
-                  ORDER BY id""", (tope,))
+                    AND empleado_id <=> %s
+                  ORDER BY id""", (tope, numero))
     acciones = [f["accion"] for f in hoy]
     assert "acceso_frenado" in acciones, "el momento en que empieza a frenar tiene que apuntarse"
     assert "acceso_bloqueado" in acciones, "y el bloqueo, también"
@@ -257,6 +361,54 @@ def test_el_frenazo_y_el_bloqueo_quedan_en_la_auditoria(cliente, encargado, fren
     # Y se ve desde la pantalla de auditoría.
     d = cliente.get("/api/seguridad/auditoria?accion=acceso_bloqueado", headers=encargado).json()
     assert d["total"] >= 1
+
+
+def test_el_bloqueo_se_apunta_aunque_la_cuenta_salte_de_golpe(cliente, freno_corto):
+    """Con el salto medido con `==` exacto, dos fallos a la vez llevaban la cuenta de 11 a 13 y el
+    bloqueo **no se apuntaba**. Ahora es `>=`, y para que eso no deje un renglón por intento se
+    comprueba que no haya ya uno del mismo suceso en la ventana."""
+    db = _db()
+    numero = 555002          # otro sujeto propio, por lo mismo que en la prueba de arriba
+    tope = db.q1("SELECT COALESCE(MAX(id),0) AS n FROM auditoria")["n"]
+    # Se salta el umbral de golpe: se escriben a mano más fallos de los que hacen falta, para que
+    # la cuenta pase del umbral sin detenerse en él. Con `==` exacto, aquí no se apuntaba nada.
+    for _ in range(freno_corto["freno_bloqueo_fallos"] + 3):
+        db.q("""INSERT INTO empleado_intentos (ip, via, ok, empleado_id)
+                VALUES ('testclient','contrasena',0,%s)""", (numero,))
+    def _apuntes():
+        return db.q("""SELECT accion FROM auditoria
+                       WHERE id > %s AND accion='acceso_bloqueado' AND empleado_id <=> %s""",
+                    (tope, numero))
+    _intentos().apuntar_el_frenazo("testclient", numero)
+    assert len(_apuntes()) == 1, "el bloqueo tiene que apuntarse una vez, ni cero ni dos"
+    # Y repetir no añade otro: el mismo suceso dentro de la ventana no se apunta dos veces.
+    _intentos().apuntar_el_frenazo("testclient", numero)
+    assert len(_apuntes()) == 1
+
+
+def test_un_numero_de_empleado_que_no_existe_cuesta_lo_mismo_que_uno_real(cliente, camarero):
+    """La defensa contra el cronómetro, medida.
+
+    `auth._clave_de_pega()` existe para que responder «ese número no existe» tarde lo mismo que
+    «esa contraseña no es»: si no, el reloj diría qué números están dados de alta y el bloqueo que
+    no revela si el usuario existe se saltaría con un cronómetro. Sin esta prueba, quitar la
+    función entera no rompía nada.
+
+    Se mide un suelo, no una proporción: 200.000 vueltas de pbkdf2 no bajan de unas decenas de
+    milisegundos en ninguna máquina donde esto corra, y comparar dos tiempos entre sí en una
+    Raspberry con cuatro suites a la vez sería una prueba que falla sola.
+    """
+    from app.auth import _clave_de_pega, clave_correcta
+    pega = _clave_de_pega()
+    assert pega.startswith("pbkdf2$") and clave_correcta("lo-que-sea-99", pega) is False
+    assert _clave_de_pega() is pega, "se calcula una vez por proceso, no en cada intento"
+
+    t0 = time.monotonic()
+    r = cliente.post("/api/login", json={"empleado_id": NO_EXISTE, "contrasena": "no-es-esta-99"})
+    tarda = time.monotonic() - t0
+    assert r.status_code == 401
+    assert tarda > 0.02, (f"responder a un número inexistente ha tardado {tarda*1000:.0f} ms: "
+                          "no se ha calculado el pbkdf2 y el reloj delata qué números existen")
 
 
 def test_el_encargado_ve_como_esta_puesto_el_freno(cliente, encargado, camarero, freno_corto):
