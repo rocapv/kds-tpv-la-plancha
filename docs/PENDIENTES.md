@@ -407,3 +407,35 @@ misma puerta y un ejemplo al lado. Lo que quedó fuera, dicho antes de que algui
   página en `frontend/` porque el «hecho =» de la mejora no la pedía y en este proyecto no se
   crean páginas sin permiso.
 
+## Pasarela de cobro, preparada y apagada (31/12/2026, mejora 12)
+
+Hecho: `backend/sql/33_pasarela.sql` y `app/pasarela.py` traen la interfaz de pasarela, los cuatro
+estados del cobro (iniciado, autorizado, rechazado, devuelto), el enganche con `pagos` —con método
+propio «pasarela», por el mismo motivo que «app» tiene el suyo— y el cuadre contra la caja y el
+arqueo. **Sin proveedor, sin credenciales, sin red y apagada**: el único adaptador que existe es
+`PasarelaDePruebas`, que simula autorización y rechazo. Lo que queda:
+
+- **Dar de alta el comercio y escribir el adaptador del proveedor.** Es lo único que falta para
+  cobrar de verdad, y es trabajo de contrato antes que de código: un adaptador con la firma de un
+  banco que nunca se ha podido probar contra nada es peor que no tener ninguno, porque parece que
+  funciona. La clave de firma se lee de la variable de entorno `KDS_PASARELA_CLAVE` y **no** de
+  `ajustes`, porque `GET /api/ajustes` sirve esa tabla entera a cualquiera con sesión abierta,
+  pantalla de cocina incluida, y `factura_completa()` la mete dentro del documento de la factura.
+  En `ajustes` solo están los datos que no son secretos (comercio, terminal, entorno, dirección),
+  creados y vacíos.
+- **Falta la factura rectificativa**, que es lo único que cierra bien una devolución. Hoy el cobro
+  queda «devuelto», la fila de `pagos` se queda —una factura emitida no se reescribe, ver mejora
+  1— y el cuadre lo lista en `devoluciones_sin_rectificar` en vez de callarlo. Es la misma
+  rectificativa que ya estaba apuntada más arriba, en «Pendiente de construir».
+- **El aviso por WebSocket no está conectado.** `pasarela.conectar_aviso(hub.emitir)` es una línea
+  en `main.py`, y en el reparto de hoy ahí solo tocaba poner el `import` y el `include_router`; el
+  enganche está puesto y sin conectar, y las rutas ya son `async` para que el día que se escriba no
+  haya que tocar nada más. Sin ella, un cobro autorizado no refresca las mesas al instante; con la
+  pasarela apagada no se nota.
+- **`pasarela._apuntar_en_caja` repite el final de `main._registrar_pago`** (apuntar el pago y
+  cerrar el pedido si queda saldado). No se puede importar: `main.py` importa `pasarela`, así que
+  sería un ciclo. Lo que corresponde es que ese trozo de caja viva en un módulo propio del que
+  tiren los dos, y eso es exactamente lo que hará la mejora 20 al partir `main.py`.
+- **Tampoco tiene pantalla**, por lo mismo que el libro de la gestoría: el «hecho =» no la pedía y
+  aquí no se crean páginas sin permiso.
+
