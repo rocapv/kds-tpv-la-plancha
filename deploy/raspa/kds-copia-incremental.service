@@ -3,11 +3,20 @@
 #@ `bash deploy/instalar.sh --solo-unidades <dir>`, que la deja en <dir>/sistema/ para
 #@ revisarla antes de copiarla a /etc/systemd/system/ a mano. No se instala sola.
 #
-# OJO ANTES DE INSTALAR ESTA EN RASPA: la incremental lee los registros binarios del servidor y en
-# Raspa `log_bin` está a 0 (comprobado el 31/12/2026: `SELECT @@log_bin` → 0). Tal cual, `copia.sh
-# incremental` sale con código 2 y el mensaje «el servidor no tiene binlog activado». Encenderlo
-# pide tocar `my.cnf` y REINICIAR MariaDB, y `kds-tpv.service` tiene `Requires=mariadb.service`:
-# o sea, el TPV se cae mientras tanto. Eso se hace con el local cerrado y no a media tarde.
+# La incremental lee los registros binarios del servidor, así que NO funciona si el servidor no los
+# escribe: `copia.sh incremental` sale con código 2 y dice «el servidor no tiene binlog activado».
+# En Raspa estuvo apagado hasta el 31/12/2026 y por eso la copia incremental del bar no se hizo
+# nunca; ya está encendido, con la configuración en `deploy/raspa/60-kds-binlog.cnf`.
+#
+# Lo que hay que saber antes de encenderlo en OTRA máquina, porque costó un susto:
+#   · Encenderlo pide tocar la configuración y REINICIAR MariaDB, y `kds-tpv.service` lleva
+#     `Requires=mariadb.service`, o sea que el servicio se cae un momento.
+#   · Y con el registro activo, MariaDB exige el privilegio SUPER para crear disparadores. Como
+#     `30_auditoria.sql` crea disparadores y el usuario de la aplicación no tiene SUPER —ni debe
+#     tenerlo—, las migraciones empiezan a fallar con ERROR 1419. Se arregla con
+#     `log_bin_trust_function_creators`, no dando SUPER a nadie; está explicado en ese fichero.
+#   · El usuario que haga la copia necesita además poder LISTAR y LEER los registros: privilegios
+#     BINLOG MONITOR y RELOAD, y acceso de lectura al directorio donde se escriben.
 Description=@NOMBRE@: copia incremental (binlogs)
 
 [Service]
