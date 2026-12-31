@@ -379,6 +379,42 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Anotado en el arreglo del 31/12 (tarde)
+
+- **La frase sobre `app/vision.py` que escribí en un mensaje de commit es FALSA.** Dije que al dejar
+  el entorno sin los paquetes del sistema se empezaría a ejercitar la rama de respaldo de ese módulo
+  (la del `except ImportError` de `PIL`). No es así: **`pillow` entra igual en el entorno hermético
+  porque es dependencia transitiva de `python-escpos`**, así que `from PIL import Image` sigue
+  funcionando y ese `except` sigue sin pisarse nunca. No reescribo el commit; queda corregido aquí.
+  Y de paso, lo que sí falta: **no hay ni una prueba de `vision.py` en toda la suite**, ni de la rama
+  buena ni de la de respaldo.
+- **Un entorno de pruebas viejo no se recrea.** `[ -x .venv/bin/python ] || python3 -m venv .venv`
+  deja intacto el que ya exista, así que quien reutilice un directorio de antes —`pruebas_mejoras_kds`
+  es el caso— sigue arrastrando el entorno creado con `--system-site-packages` sin enterarse, y
+  creyendo que corre hermético. Se cierra mirando `include-system-site-packages` en `pyvenv.cfg` y
+  rehaciendo el entorno si dice `true`.
+- **Una ruta latente del testigo de pantalla a la base en claro.** El middleware de idempotencia
+  guarda el **cuerpo entero** de cualquier respuesta 2xx durante tres días cuando la petición trae
+  `Idempotency-Key`, y `POST /api/kds/monitores` devuelve `{"secreto": "<64 hex>"}`. Hoy no ocurre
+  porque `ajustes.html` no carga `sinred.js`, pero `sinred.js` genera clave para **toda** escritura
+  que pase por él: el día que ajustes lo cargue, los testigos vuelven a la base en claro y el
+  resumen de `kds_dispositivos` deja de servir para nada. Se cierra con una línea en el middleware,
+  justo antes de guardar:
+  `if request.url.path == "/api/kds/monitores": cuerpo = b'{"guardado":"sin el secreto"}'`
+  (o una lista de rutas excluidas, que es lo que acabará haciendo falta).
+- **Otra frase mía que corregir, también de un mensaje de commit** (`64e89c7`): dice «15 cadenas más
+  al catálogo (147 en total), 7 pruebas nuevas, **y una clave fuera**: `(incluye de la mesa)`». Lo de
+  las 15 y las 147 es exacto; lo de «una clave fuera» no, porque esa clave **nunca llegó a
+  commitearse** —la metí y la quitó la propia prueba de claves muertas dentro de la misma sesión de
+  trabajo—, así que el catálogo pasó de 132 a 147 sin quitar nada. Sobra esa frase.
+- **Las claves-fragmento del catálogo, antes de meter un tercer idioma.** `'Cobrar (faltan'` es una
+  clave con un paréntesis sin cerrar y el `)` concatenado en el código; igual `'⚠ Alérgenos:'` y
+  `'Variantes de'`. Funcionan en valenciano porque comparte el orden de la frase con el castellano,
+  pero **congelan ese orden** y quien traduzca no ve dónde sigue la frase. Lo correcto son claves con
+  hueco (`Cobrar (faltan {importe})`) y un formateador de dos líneas, que además permitiría que la
+  red de la prueba vigilase también lo interpolado, que hoy queda fuera a propósito. No bloquea nada
+  mientras los idiomas sean dos y hermanos.
+
 ## Antes del primer despliegue de verdad (31/12/2026) — LEER
 
 Tres cosas que harán tropezar el primer `desplegar.sh` en Raspa, y ninguna es un fallo del código:
@@ -388,6 +424,9 @@ es que el guion y la máquina no se conocen todavía.
    usuario no están instaladas.** Lo que atiende allí es un `uvicorn` en `127.0.0.1:8092` levantado
    por otra vía. O se instalan las unidades (`deploy/instalar.sh`) o hay que decirle al guion qué
    reiniciar. Hasta entonces, el paso 5 de 5 falla con el servicio ya actualizado.
+   Y **aunque las unidades existieran, el paso 5 fallaría igual**: la comprobación de salud pide
+   `https://<ip>:8443/api/salud` y en Raspa **nadie escucha en el 8443**. O sea que ese paso tiene
+   dos cosas que arreglar, no una, y las dos son de la instalación y no del guion.
 2. **La puerta de integración continua necesita `KDS_CI_REPO`** y o bien `gh` con sesión o bien
    `KDS_CI_TOKEN`. Sin eso contesta `desconocido` y el despliegue se niega, que es lo correcto —ante
    la duda no se despliega— pero significa que el primer intento se para ahí. Salida de emergencia
