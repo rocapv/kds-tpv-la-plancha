@@ -394,6 +394,25 @@ Lo otro que falta es **el histórico**: hoy una alerta desaparece en cuanto deja
 que no se puede responder a «cuántas veces pasó esto la semana pasada». Los datos están —la
 auditoría guarda las anulaciones y `lineas_pedido` las marcas de tiempo—, falta la consulta.
 
+**Valenciano (mejora 10).** El catálogo cubre las cadenas de las tres pantallas del encargo (`tpv`,
+`kds`, `carta`) y las demás quedan enganchadas: en cuanto una cadena entra en `va.json` aparece
+traducida sin tocar código. Lo que falta:
+
+- Las cadenas de **las otras dieciséis pantallas** siguen en castellano. No es trabajo de
+  programación, es trabajo de traducción: se añaden a `va.json` y ya.
+- **Lo que viene de la base de datos no se traduce**, y no debe: nombres de productos, de mesas, de
+  categorías y de alérgenos. Una carta bilingüe de verdad necesitaría una columna por idioma en
+  `productos` y `categorias`, que es una mejora en sí misma.
+- **No hay plurales ni géneros**: el catálogo es cadena a cadena. En valenciano y en castellano los
+  textos de este TPV no los necesitan (se evitó escribir «1 mesa / 2 mesas» en el catálogo), pero el
+  día que haga falta, el formato se queda corto.
+- **Dos sitios con el mismo texto en castellano no pueden tener traducciones distintas**, porque la
+  clave ES el texto de origen. Con un vocabulario de cien palabras no ha pasado; si pasa, se
+  desambigua cambiando el texto de origen, y hay una prueba que avisa si un producto de la carta se
+  llama igual que una cadena del catálogo.
+- El valenciano lo he escrito yo siguiendo la norma de l'AVL: **conviene que lo lea alguien que lo
+  hable** antes de enseñárselo a un cliente.
+
 ## Bloque 2: lo que queda fuera (31/12/2026, mejoras 5 a 8)
 
 **Modificadores (mejora 5).** La elección está en el TPV, que es lo que pedía el encargo. Lo que

@@ -1112,3 +1112,8 @@ body.pantalla-mesa { display: grid; place-items: center; min-height: 100vh; text
 .lista-facturas button { display: grid; grid-template-columns: 1fr auto; gap: .5rem; width: 100%;
   text-align: left; min-height: 44px; margin-bottom: .4rem; }
 .lista-facturas .importe { font-variant-numeric: tabular-nums; }
+
+/* Selector de idioma (mejora 10). Va en la barra de cada pantalla, discreto: se toca una vez en
+   la vida del local y el resto del tiempo estorba. */
+.selector-idioma { margin-left: .5rem; padding: .2rem .4rem; font-size: .82rem; color: var(--tenue); background: var(--panel2); border: 1px solid var(--borde); border-radius: var(--r-sm); }
+.selector-idioma:focus { color: var(--texto); outline: 2px solid var(--acento); }
