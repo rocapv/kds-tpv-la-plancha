@@ -411,7 +411,14 @@ local hay que imprimir una comanda de prueba (`POST /api/impresion/prueba`) y mi
 primero es cambiar `cajon_pin` de 2 a 5, porque con el contacto que no es **no pasa nada** —ni se
 abre ni da error— y se pierde una tarde buscándolo en otro sitio.
 
-**Pantalla de cliente (mejora 8).** Enseña una mesa, la que diga la dirección
+**Pantalla de cliente (mejora 8).** `GET /api/publico/mostrador/{mesa_id}` **es enumerable**: sin
+testigo, cualquiera en la red del local puede leer la cuenta de todas las mesas, no solo la del
+monitor que tiene delante. Es real, y se deja a propósito: es exactamente la misma postura que la
+pantalla de recogida, que ya existía, y atarlo a un testigo por pantalla es el diseño de la
+**mejora 17** (pantallas de mesa con su secreto). Cuando se haga la 17, este endpoint pasa a pedir
+el testigo de la pantalla en vez del identificador de la mesa.
+
+Enseña una mesa, la que diga la dirección
 (`/mostrador.html?mesa=3`). Para una barra con varias mesas haría falta o un monitor por mesa o que
 la pantalla siga a la mesa que se está cobrando, y eso segundo necesita saber desde el servidor cuál
 es «la mesa de la barra», que hoy no existe.

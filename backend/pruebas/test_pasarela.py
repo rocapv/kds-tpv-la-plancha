@@ -565,3 +565,16 @@ def test_devolver_dinero_es_de_encargado(cliente, camarero, encargado, encendida
 def test_un_cobro_que_no_existe_es_un_404(cliente, camarero, encendida):
     assert cliente.get("/api/pasarela/cobros/noexiste", headers=camarero).status_code == 404
     assert _resolver(cliente, camarero, "noexiste").status_code == 404
+
+
+def test_el_aviso_de_pantallas_esta_enchufado(cliente):
+    """Que `main.py` conecte `hub.emitir` a la pasarela, que entró sin prueba.
+
+    Sin esa línea `_aviso` se queda en `None`: un cobro autorizado por la pasarela se apunta igual,
+    pero las mesas no se enteran hasta el siguiente refresco, y nadie lo nota mirando el código de
+    este módulo, que a propósito no sabe nada del hub. Es una línea fácil de perder en un conflicto
+    o en un reordenado de imports, y esta prueba es lo que lo impide.
+    """
+    from app import main, pasarela
+    assert pasarela._aviso is not None, "falta `pasarela.conectar_aviso(hub.emitir)` en main.py"
+    assert pasarela._aviso == main.hub.emitir
