@@ -2118,7 +2118,16 @@ class CambioEstacion(BaseModel):
     activa: bool | None = None
 
 
-class NuevaPantalla(BaseModel):
+# `NuevaPantallaKds` y no `NuevaPantalla`, que es como se llamaba. **Había DOS clases con el mismo
+# nombre en este fichero**: esta, el perfil de una pantalla de cocina, y la de más abajo, el alta de
+# una pantalla de mesa (`mesa_id` + `nombre`). Hoy no rompe nada, y conviene entender por qué: FastAPI
+# lee la anotación al decorar la ruta, y cuando se decora `crear_pantalla` esta clase todavía es la
+# buena; la de abajo la sustituye después, a tiempo para su propia ruta. O sea que funciona **por el
+# orden del fichero**, que es una base malísima: reordenar las secciones, o importar las dos clases a
+# un módulo de modelos, hace que una pise a la otra y una ruta empiece a validar contra el modelo
+# equivocado sin que nada falle al arrancar. Se renombra antes de trocear el fichero (mejora 20),
+# que es justo el movimiento que lo habría roto.
+class NuevaPantallaKds(BaseModel):
     clave: str = Field(pattern=r"^[a-z0-9_]{2,20}$")
     nombre: str = Field(min_length=2, max_length=40)
     icono: str = Field("🔔", max_length=8)
@@ -2191,7 +2200,7 @@ def listar_pantallas(todas: bool = False, u: dict = Depends(usuario)):
 
 
 @app.post("/api/kds-pantallas", status_code=201)
-async def crear_pantalla(d: NuevaPantalla, u: dict = Depends(exige("encargado"))):
+async def crear_pantalla(d: NuevaPantallaKds, u: dict = Depends(exige("encargado"))):
     if q1("SELECT clave FROM kds_pantallas WHERE clave=%s", (d.clave,)):
         raise HTTPException(409, "Ya existe una pantalla con esa clave")
     claves_de_pantalla(d.estaciones, None)               # valida las secciones antes de guardar
