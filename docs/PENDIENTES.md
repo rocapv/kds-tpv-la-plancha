@@ -227,6 +227,27 @@ tableta. Lo que quedó fuera, dicho antes de que alguien lo suponga:
   de renovación). No llama a ningún ACME ni guarda ninguna credencial: eso es dar de alta un
   dominio, y hoy no hay ninguno para el TPV.
 
+## Huella de las facturas: lo que queda fuera (31/12/2026, mejora 1)
+
+La cadena sella cada factura con SHA-256 de sus campos obligatorios más la huella de la anterior, con
+la fórmula oficial de la AEAT (v0.1.2, 27/08/2024), y `GET /api/facturas/cadena` señala la primera
+rotura. Lo que **no** hace, y conviene que nadie lo suponga:
+
+- **No se remite nada a la AEAT.** Esto es la cadena y el registro, no el envío. Falta el registro de
+  alta en XML, el QR tributario de la factura impresa y el alta del sistema informático de
+  facturación. El laboratorio de `docs/reto1` tiene el XML y el QR hechos a mano; portarlos es
+  trabajo, no investigación.
+- **Las facturas anteriores a la migración se quedan sin huella**, a propósito: sellarlas hoy
+  afirmaría una integridad que entonces no existía, y encadenarlas obligaría a resellar las de
+  después. La verificación las cuenta aparte y dice desde qué factura empieza la cadena. En una
+  instalación nueva son cero.
+- **No hay factura rectificativa**, que sigue siendo la única salida cuando una factura emitida está
+  mal (ya estaba apuntado más abajo). Con la cadena puesta esto importa más, no menos: ahora
+  corregir una factura a mano se nota, y lo que hay que ofrecer en su lugar todavía no existe.
+- **El importe con uno o con dos decimales da huellas distintas y las dos son válidas** para la AEAT.
+  Aquí se emite siempre con dos. Comprobar la huella de un registro hecho por otro sistema obligaría
+  a probar las dos formas.
+
 ## Auditoría: lo que queda fuera (31/12/2026, mejora 2)
 
 El registro de auditoría (`30_auditoria.sql`, `app/auditoria.py`) apunta anulación de línea,

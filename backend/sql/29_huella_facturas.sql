@@ -46,6 +46,3 @@ ALTER TABLE facturas
   ADD COLUMN IF NOT EXISTS huella_anterior CHAR(64)    NULL AFTER huella,
   ADD COLUMN IF NOT EXISTS huella_momento  VARCHAR(32) NULL AFTER huella_anterior,
   ADD COLUMN IF NOT EXISTS huella_nif      VARCHAR(20) NULL AFTER huella_momento;
-
--- Índice para recorrer la cadena por orden de registro sin leer la tabla entera.
-ALTER TABLE facturas ADD KEY IF NOT EXISTS ix_huella (id, huella);

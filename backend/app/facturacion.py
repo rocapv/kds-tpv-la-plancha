@@ -256,8 +256,22 @@ def verificar_cadena() -> dict:
     señalarlo no añade información: lo que hay que mirar es la primera.
     """
     filas = q(f"SELECT {CAMPOS_CADENA} FROM facturas ORDER BY id")
+    # Los dos extremos, guardados fuera de la tabla (ver 34_cadena_y_freno.sql). Sin ellos, la
+    # verificación solo podía comparar la tabla consigo misma, y había dos maneras de callarla:
+    # vaciar todos los sellos (no queda cadena que comprobar) y borrar la última factura de la
+    # serie (no hay nadie detrás que la eche en falta). Las dos daban «ok».
+    primera_sellada = _ajuste("cadena_primera")
+    ultima_emitida = _ajuste("cadena_ultima")
     primera = next((i for i, f in enumerate(filas) if f["huella"]), None)
     if primera is None:
+        if ultima_emitida:
+            return {"ok": False, "facturas": len(filas), "sin_huella": len(filas),
+                    "rotura": {"factura_id": None, "numero_completo": primera_sellada or "—",
+                               "clase": "sellos_borrados",
+                               "motivo": "No queda ninguna factura sellada, pero esta instalación "
+                                         "ha emitido facturas con huella: han borrado los sellos.",
+                               "esperado": ultima_emitida, "encontrado": "",
+                               "emitida_en": None}}
         return {"ok": True, "facturas": len(filas), "encadenadas": 0, "sin_huella": len(filas),
                 "desde": None, "ultima_huella": None, "rotura": None}
     anteriores = filas[:primera]
@@ -283,8 +297,21 @@ def verificar_cadena() -> dict:
                            "cambiado después de emitirla.",
                            esperado=recalculada, encontrado=f["huella"])
         anterior = ultima = f["huella"]
+
+    desde = numero_completo(cadena[0])
+    # Los dos extremos, que es lo que la tabla sola no puede contradecir.
+    if primera_sellada and desde != primera_sellada:
+        return _rotura(cadena[0], len(filas), len(anteriores), "falta_el_arranque",
+                       "La cadena no empieza donde debería: han desaparecido las primeras "
+                       "facturas selladas de la serie.",
+                       esperado=primera_sellada, encontrado=desde)
+    if ultima_emitida and ultima != ultima_emitida:
+        return _rotura(cadena[-1], len(filas), len(anteriores), "falta_el_final",
+                       "La última huella emitida no es la de la última factura que queda: han "
+                       "borrado el final de la serie.",
+                       esperado=ultima_emitida, encontrado=ultima or "")
     return {"ok": True, "facturas": len(filas), "encadenadas": len(cadena),
-            "sin_huella": len(anteriores), "desde": numero_completo(cadena[0]),
+            "sin_huella": len(anteriores), "desde": desde,
             "ultima_huella": ultima, "rotura": None}
 
 
@@ -339,14 +366,23 @@ def emitir(*, pedido_id: int, total_cent: int, operacion_en: datetime | None,
                 "iva_cent": total_cent - base, "total_cent": total_cent,
                 "huella_momento": _momento_de_registro(ahora), "huella_nif": _ajuste("local_nif")}
     with conn() as c, c.cursor() as cur:
+        # EL CANDADO VA PRIMERO, y sobre una fila común a toda la serie.
+        #
+        # Antes se tomaba con el `MAX(numero)+1 … FOR UPDATE`, y ese candado solo serializa dentro
+        # del MISMO ejercicio: en el cambio de año, una factura de 2026 y otra de 2027 no se ven
+        # entre sí y pueden colgar las dos del mismo eslabón. Una fila sentinela
+        # (`cadena_candado`) no tiene ejercicio, así que a la serie se entra de uno en uno siempre.
+        cur.execute("SELECT id FROM cadena_candado WHERE id=1 FOR UPDATE")
         cur.execute("""SELECT COALESCE(MAX(numero), 0) + 1 AS n FROM facturas
                        WHERE serie='A' AND ejercicio=%s FOR UPDATE""", (ejercicio,))
         registro["numero"] = numero = cur.fetchone()["n"]
-        # El eslabón se lee dentro de la misma transacción que reserva el número, y con el mismo
-        # `FOR UPDATE`: dos cajas facturando a la vez no pueden colgarse de la misma anterior.
-        cur.execute("SELECT huella FROM facturas ORDER BY id DESC LIMIT 1 FOR UPDATE")
-        ultima = cur.fetchone()
-        registro["huella_anterior"] = (ultima["huella"] if ultima else None) or ""
+        # El eslabón sale de `ajustes.cadena_ultima` y no de la última fila de la tabla. Es la
+        # misma huella, pero guardada fuera: así, si alguien borra la última factura de la serie,
+        # el final de la cadena sigue dicho en otro sitio y la verificación lo nota. Deducirlo de
+        # la tabla era deducirlo justamente de lo que se quiere vigilar.
+        cur.execute("SELECT valor FROM ajustes WHERE clave='cadena_ultima' FOR UPDATE")
+        extremo = cur.fetchone()
+        registro["huella_anterior"] = (extremo["valor"] if extremo else "") or ""
         registro["huella"] = huella_de(registro)
         cur.execute("""INSERT INTO facturas (serie, ejercicio, numero, pedido_id, pago_id, tipo,
                          pedida_por, cliente_nif, cliente_nombre, cliente_direccion, cliente_id,
@@ -359,6 +395,12 @@ def emitir(*, pedido_id: int, total_cent: int, operacion_en: datetime | None,
                      registro["huella"], registro["huella_anterior"],
                      registro["huella_momento"], registro["huella_nif"]))
         fid = cur.lastrowid
+        # Los dos extremos de la cadena, en la MISMA transacción que la factura: no pueden quedar
+        # uno sin el otro. `cadena_primera` solo se escribe la primera vez (de ahí el `valor=''`).
+        cur.execute("UPDATE ajustes SET valor=%s WHERE clave='cadena_ultima'",
+                    (registro["huella"],))
+        cur.execute("UPDATE ajustes SET valor=%s WHERE clave='cadena_primera' AND valor=''",
+                    (numero_completo(registro),))
     return fila(fid)
 
 

@@ -252,9 +252,62 @@ def test_borrar_una_factura_de_la_serie_rompe_la_cadena(cliente, camarero, encar
     assert cliente.get("/api/facturas/cadena", headers=encargado).json()["ok"] is True
 
 
+def test_vaciar_todos_los_sellos_no_cuela(cliente, encargado, dos_facturas):
+    """El agujero que dejaba la cadena contada solo con la tabla.
+
+    Si se vacían TODOS los sellos no queda cadena que recorrer, y la verificación decía «ok»: el
+    borrado más burdo era justo el que no se veía. Desde `34_cadena_y_freno.sql` los dos extremos
+    —primera factura sellada y última huella emitida— viven en `ajustes`, fuera de las filas, y la
+    tabla ya no puede negar que esta instalación ha sellado facturas.
+    """
+    db = _db()
+    guardadas = db.q("SELECT id, huella FROM facturas WHERE huella IS NOT NULL")
+    assert guardadas, "esta prueba necesita facturas selladas"
+    db.q("UPDATE facturas SET huella=NULL")
+    try:
+        d = cliente.get("/api/facturas/cadena", headers=encargado).json()
+        assert d["ok"] is False
+        assert d["rotura"]["clase"] == "sellos_borrados"
+        assert d["rotura"]["esperado"]          # la última huella emitida sigue dicha en ajustes
+    finally:
+        for f in guardadas:
+            db.q("UPDATE facturas SET huella=%s WHERE id=%s", (f["huella"], f["id"]))
+    assert cliente.get("/api/facturas/cadena", headers=encargado).json()["ok"] is True
+
+
+def test_borrar_la_ultima_factura_de_la_serie_se_caza(cliente, camarero, encargado):
+    """La otra manera de borrar sin romper ningún eslabón: quitar la última.
+
+    Nadie viene detrás a echarla en falta, así que el recorrido terminaba contento. Lo que la
+    delata es la huella que quedó guardada en `ajustes` al emitirla.
+    """
+    db = _db()
+    ultima = _factura_nueva(cliente, camarero, encargado)
+    copia = _fila(ultima["id"])
+    db.q("DELETE FROM facturas WHERE id=%s", (ultima["id"],))
+    try:
+        d = cliente.get("/api/facturas/cadena", headers=encargado).json()
+        assert d["ok"] is False
+        assert d["rotura"]["clase"] == "falta_el_final"
+        assert d["rotura"]["esperado"] == ultima["huella"]
+    finally:
+        columnas = ", ".join(f"`{c}`" for c in copia)
+        huecos = ", ".join(["%s"] * len(copia))
+        db.q(f"INSERT INTO facturas ({columnas}) VALUES ({huecos})", tuple(copia.values()))
+    assert cliente.get("/api/facturas/cadena", headers=encargado).json()["ok"] is True
+
+
 def test_vaciar_la_huella_no_saca_la_factura_del_recorrido(cliente, encargado, dos_facturas):
-    """Si bastara con poner la huella a NULL, la cadena no serviría de nada."""
+    """Si bastara con poner la huella a NULL, la cadena no serviría de nada.
+
+    Se vacía la penúltima y no la primera de la serie **a propósito**: con la primera, lo que
+    cambiaría es dónde arranca la cadena y saltaría otra comprobación distinta
+    (`falta_el_arranque`). Aquí lo que se mide es el hueco EN MEDIO.
+    """
     db, (primera, _) = _db(), dos_facturas
+    antes_que_ella = db.q1("SELECT COUNT(*) AS n FROM facturas WHERE huella IS NOT NULL AND id<%s",
+                           (primera["id"],))["n"]
+    assert antes_que_ella > 0, "la factura vaciada tiene que tener selladas por delante"
     guardada = _fila(primera["id"])["huella"]
     db.q("UPDATE facturas SET huella=NULL WHERE id=%s", (primera["id"],))
     try:
