@@ -20,6 +20,7 @@
   <button data-vista="lista" class="activa">Empleados</button>
   <button data-vista="mapa">Mapa de la cantina</button>
   <button data-vista="intentos">Intentos de entrada</button>
+  <button data-vista="auditoria">Auditoría</button>
 </nav>
 
 <main class="informe" id="v-lista">
@@ -57,6 +58,22 @@
   la que se hizo. <b>Lo que se tecleó no se guarda nunca</b>: un PIN fallido suele estar a una cifra
   del bueno. Si una dirección de <b>internet</b> falla muchas veces y luego entra alguien desde
   ella, conviene preguntarle a esa persona si fue ella; si no, cámbiale el PIN.</p>
+</main>
+
+<main class="informe" id="v-auditoria" hidden>
+  <div class="fila">
+    <label>Día <input type="date" id="a-fecha"></label>
+    <label>Quién <select id="a-empleado"><option value="">cualquiera</option></select></label>
+    <label>Qué <select id="a-accion"><option value="">todo</option></select></label>
+    <button id="a-recargar">Recargar</button>
+  </div>
+  <div id="a-resumen" class="resumen"></div>
+  <div class="caja"><table id="a-tabla"></table></div>
+  <p class="tenue">Aquí queda lo que quita dinero de la cuenta o reparte permisos: anular una línea
+  o un pedido, deshacer un cobro, borrar un movimiento del cajón, cambiar un precio, cambiar el rol
+  de alguien y dar de baja a un producto o a una persona. <b>No se puede borrar</b>: la tabla rechaza
+  cualquier borrado o cambio, así que nadie puede quitar sus propias huellas. Lo que todavía no se
+  apunta son los descuentos y las invitaciones, porque el TPV aún no sabe hacerlos.</p>
 </main>
 
 <dialog id="d-user">
@@ -231,8 +248,52 @@ async function cargarIntentos() {
 $('#i-horas').onchange = cargarIntentos;
 $('#i-recargar').onclick = cargarIntentos;
 
+// ─── Auditoría: qué se tocó, quién y desde dónde ───
+let AUD_FILTROS = false;
+
+async function cargarAuditoria() {
+  if (!$('#a-fecha').value) $('#a-fecha').value = new Date().toLocaleDateString('sv-SE');
+  const p = new URLSearchParams({ fecha: $('#a-fecha').value });
+  if ($('#a-empleado').value) p.set('empleado_id', $('#a-empleado').value);
+  if ($('#a-accion').value) p.set('accion', $('#a-accion').value);
+  let d;
+  try { d = await api('/seguridad/auditoria?' + p); }
+  catch (e) { return aviso(e.message, 'error'); }
+  if (!AUD_FILTROS) {   // el catálogo de acciones lo manda el servidor: un solo sitio donde viven
+    AUD_FILTROS = true;
+    $('#a-accion').innerHTML = '<option value="">todo</option>' +
+      Object.entries(d.acciones).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    const gente = await api('/empleados?todos=true');
+    $('#a-empleado').innerHTML = '<option value="">cualquiera</option>' +
+      gente.map(e => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('');
+  }
+  $('#a-resumen').innerHTML = [`<span class="chip"><b>${d.total}</b> apuntes</span>`,
+    ...d.por_accion.map(a => `<span class="chip"><b>${a.veces}</b> ${esc(a.accion_nombre.toLowerCase())}</span>`)].join('');
+  $('#a-tabla').innerHTML = d.entradas.length
+    ? `<tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Sobre</th><th>Antes</th><th>Después</th>
+         <th>Detalle</th><th>Dirección</th></tr>` +
+      d.entradas.map(f => `<tr>
+        <td>${fechaHora(f.cuando)}</td>
+        <td>${f.nombre ? esc(f.nombre) : `<span class="tenue">n.º ${esc(f.empleado_id ?? '—')}</span>`}</td>
+        <td>${esc(f.accion_nombre)}</td>
+        <td><small class="tenue">${esc(f.objeto)}${f.objeto_id ? ' #' + f.objeto_id : ''}</small></td>
+        <td>${esc(f.antes ?? '')}</td>
+        <td>${esc(f.despues ?? '')}</td>
+        <td><small>${esc(f.detalle ?? '')}</small></td>
+        <td><code>${esc(f.ip || '—')}</code></td></tr>`).join('')
+    : '<tr><td class="tenue">Ningún apunte ese día.</td></tr>';
+  if (d.total > d.mostradas)
+    $('#a-tabla').insertAdjacentHTML('beforeend',
+      `<tr><td class="tenue">… y ${d.total - d.mostradas} apuntes más: afina el filtro.</td></tr>`);
+}
+$('#a-fecha').onchange = cargarAuditoria;
+$('#a-empleado').onchange = cargarAuditoria;
+$('#a-accion').onchange = cargarAuditoria;
+$('#a-recargar').onclick = cargarAuditoria;
+
 // ?vista=mapa abre directamente el plano (comodo para dejarlo puesto en una pantalla)
-const VISTAS = { lista: null, mapa: () => cargarMapa(), intentos: () => cargarIntentos() };
+const VISTAS = { lista: null, mapa: () => cargarMapa(), intentos: () => cargarIntentos(),
+                 auditoria: () => cargarAuditoria() };
 function verPestana(cual) {
   if (!(cual in VISTAS)) cual = 'lista';
   document.querySelectorAll('.pestanas button').forEach(o => o.classList.toggle('activa', o.dataset.vista === cual));

@@ -13,7 +13,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 
 from .db import conn, q, q1
 
@@ -110,15 +110,21 @@ def guis_de(rol_operativo: str | None, rol_real: str, gui: str | None) -> list[s
         permitidas |= {"usuarios.html", "carta.html", "ajustes.html", "informe.html",
                        "arqueo.html", "facturas.html", "tpv.html", "kds.html", "recogida.html",
                        "plano.html", "alergenos.html", "sala.html", "almacen.html",
-                       "reservas.html", "parque.html"}
+                       "reservas.html"}
     if gui:
         permitidas.add(gui.split("?")[0])
     return sorted(permitidas)
 
 
-def usuario(authorization: str | None = Header(None),
+def usuario(request: Request,
+            authorization: str | None = Header(None),
             x_token: str | None = Header(None)) -> dict:
-    """Devuelve el empleado de la sesión o corta con 401."""
+    """Devuelve el empleado de la sesión o corta con 401.
+
+    Lleva de paso la IP real de la conexión (`u["ip"]`), que es lo que la auditoría tiene que
+    apuntar. Se saca aquí y no en cada endpoint para que no se pueda olvidar en ninguno, y se coge
+    de `request.client`, nunca de una cabecera: `X-Forwarded-For` la escribe quien llama.
+    """
     token = _token_de(authorization, x_token)
     if not token:
         raise HTTPException(401, "Hace falta iniciar sesión")
@@ -131,6 +137,7 @@ def usuario(authorization: str | None = Header(None),
         cerrar_sesion(token)
         raise HTTPException(401, "La sesión ha caducado")
     q("UPDATE sesiones SET ultimo_uso=NOW() WHERE token=%s", (token,))
+    s["ip"] = request.client.host if request.client else None
     esc = escalafon_de(s.get("escalafon"))
     s["escalafon_nombre"] = esc["nombre"]
     s["nivel"] = int(esc["nivel"])

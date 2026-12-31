@@ -219,6 +219,20 @@ tableta. Lo que quedó fuera, dicho antes de que alguien lo suponga:
   de renovación). No llama a ningún ACME ni guarda ninguna credencial: eso es dar de alta un
   dominio, y hoy no hay ninguno para el TPV.
 
+## Auditoría: lo que queda fuera (31/12/2026, mejora 2)
+
+El registro de auditoría (`30_auditoria.sql`, `app/auditoria.py`) apunta anulación de línea,
+anulación de pedido, cobro deshecho, movimiento de caja borrado, cambio de precio, cambio de rol o
+escalafón y baja de producto o de empleado. **No apunta descuentos ni invitaciones, porque no
+existen**: en todo el código no hay campo ni ruta para rebajar el precio de una línea ni para
+invitar a una mesa (el precio de la línea lo congela el servidor desde el producto y no se puede
+tocar después). Auditar una operación inexistente sería dejar código muerto, así que queda apuntado
+aquí: **el día que se construya el descuento, el apunte entra en el mismo sitio donde se escriba el
+precio de la línea**, con `auditoria.apuntar(u, "descuento_aplicado", "lineas_pedido", lid, …)`.
+
+Lo más cerca que hay hoy de «invitar» es anular la línea o el pedido entero, y eso sí se apunta con
+su importe, que es justo lo que hay que poder mirar al cuadrar un turno.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»

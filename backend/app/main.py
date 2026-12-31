@@ -19,7 +19,7 @@ from .red import es_de_la_lan
 from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel,
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
-from . import intentos, parque, rutas_seguridad
+from . import auditoria, intentos, rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
 
@@ -27,7 +27,6 @@ app = FastAPI(title="KDS + TPV · Cantina Vesta-9", version="1.0")
 # Va aquí, antes de declarar las rutas de este fichero, y no al final: `/api/facturas/cadena` tiene
 # que registrarse antes que `/api/facturas/{fid}` o «cadena» se leería como número de factura.
 app.include_router(rutas_seguridad.router)
-app.include_router(parque.router)              # /api/parque: estado de la instalación (mejora 13)
 FRONT = Path(__file__).resolve().parents[2] / "frontend"
 def estaciones_validas() -> tuple[str, ...]:
     """Las secciones de cocina viven en la tabla `estaciones` (ver 09_estaciones.sql): abrir un
@@ -471,7 +470,9 @@ async def anadir_linea(pid: int, d: NuevaLinea, u: dict = Depends(exige("camarer
 @app.delete("/api/pedidos/{pid}/lineas/{lid}")
 async def quitar_linea(pid: int, lid: int, u: dict = Depends(exige("camarero", "encargado"))):
     exigir_abierto(pid)
-    l = q1("SELECT estado FROM lineas_pedido WHERE id=%s AND pedido_id=%s", (lid, pid))
+    l = q1("""SELECT l.estado, l.cantidad, l.precio_cent, pr.nombre AS producto
+              FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
+              WHERE l.id=%s AND l.pedido_id=%s""", (lid, pid))
     if not l:
         raise HTTPException(404, "Línea no encontrada")
     if l["estado"] == "pendiente":
@@ -480,6 +481,14 @@ async def quitar_linea(pid: int, lid: int, u: dict = Depends(exige("camarero", "
         q("UPDATE lineas_pedido SET estado='anulada' WHERE id=%s", (lid,))
         await hub.emitir("kds")
         await hub.emitir_publico("recogida")
+    # Quitar una línea que YA estaba en cocina es el agujero clásico de un bar —se sirve, se cobra
+    # en mano y se anula—, así que queda apuntado con su importe. La que nunca salió de la pantalla
+    # también, porque desde fuera no se distingue si llegó a servirse.
+    auditoria.apuntar(u, auditoria.LINEA_ANULADA, "lineas_pedido", lid,
+                      antes=l["estado"],
+                      despues="borrada" if l["estado"] == "pendiente" else "anulada",
+                      detalle=f"pedido {pid}: {l['cantidad']}× {l['producto']} "
+                              f"({auditoria.euros(l['cantidad'] * l['precio_cent'])})")
     await hub.emitir("mesas")
     return pedido_completo(pid)
 
@@ -534,8 +543,13 @@ async def anular(pid: int, u: dict = Depends(exige("camarero", "cocina", "encarg
     """Un pedido se puede tirar desde cualquier pantalla: la cocina es la primera que ve que
     esa comanda no tenia que haber entrado."""
     exigir_abierto(pid)
+    previo = pedido_completo(pid)          # para la auditoría: lo que había antes de tirarlo
     q("UPDATE lineas_pedido SET estado='anulada' WHERE pedido_id=%s AND estado NOT IN ('servida')", (pid,))
     q("UPDATE pedidos SET estado='anulado', cerrado_en=NOW() WHERE id=%s", (pid,))
+    auditoria.apuntar(u, auditoria.PEDIDO_ANULADO, "pedidos", pid,
+                      antes=auditoria.euros(previo["total_cent"]), despues="anulado",
+                      detalle=f"{previo['mesa'] or previo['tipo']}: "
+                              f"{len(previo['lineas'])} línea(s)")
     # Lo que llegó a pasar por cocina vuelve al almacén; lo que se quitó antes de enviarlo nunca
     # gastó nada, así que devolverlo inventaría género que no existe.
     almacen.devolver_pedido(pid, u["id"])
@@ -944,7 +958,8 @@ async def crear_producto(d: NuevoProducto, u: dict = Depends(exige("encargado"))
 
 @app.patch("/api/productos/{prid}")
 async def editar_producto(prid: int, d: CambioProducto, u: dict = Depends(exige("encargado"))):
-    if not q1("SELECT id FROM productos WHERE id=%s", (prid,)):
+    antes = q1("SELECT id, nombre, precio_cent FROM productos WHERE id=%s", (prid,))
+    if not antes:
         raise HTTPException(404, "Producto no encontrado")
     if d.estacion and d.estacion not in estaciones_validas():
         raise HTTPException(422, "Estación desconocida")
@@ -955,6 +970,13 @@ async def editar_producto(prid: int, d: CambioProducto, u: dict = Depends(exige(
     if campos:
         sets = ", ".join(f"{k}=%s" for k in campos)
         q(f"UPDATE productos SET {sets} WHERE id=%s", (*campos.values(), prid))
+    # Solo se audita el PRECIO, no cualquier retoque de la ficha: cambiar una foto o un alérgeno no
+    # mueve dinero, y una auditoría llena de ruido es una auditoría que nadie mira.
+    if campos.get("precio_cent") is not None and campos["precio_cent"] != antes["precio_cent"]:
+        auditoria.apuntar(u, auditoria.PRECIO_CAMBIADO, "productos", prid,
+                          antes=auditoria.euros(antes["precio_cent"]),
+                          despues=auditoria.euros(campos["precio_cent"]),
+                          detalle=antes["nombre"])
     sincronizar_alergenos(prid, claves)
     await hub.emitir("carta")
     return {**q1("SELECT * FROM productos WHERE id=%s", (prid,)),
@@ -964,9 +986,13 @@ async def editar_producto(prid: int, d: CambioProducto, u: dict = Depends(exige(
 @app.delete("/api/productos/{prid}")
 async def quitar_producto(prid: int, u: dict = Depends(exige("encargado"))):
     """Baja lógica: los pedidos antiguos deben seguir enseñando qué se vendió."""
-    if not q1("SELECT id FROM productos WHERE id=%s", (prid,)):
+    pr = q1("SELECT id, nombre, activo FROM productos WHERE id=%s", (prid,))
+    if not pr:
         raise HTTPException(404, "Producto no encontrado")
     q("UPDATE productos SET activo=0 WHERE id=%s", (prid,))
+    auditoria.apuntar(u, auditoria.PRODUCTO_BAJA, "productos", prid,
+                      antes="activo" if pr["activo"] else "ya estaba de baja", despues="baja",
+                      detalle=pr["nombre"])
     await hub.emitir("carta")
     return {"ok": True}
 
@@ -1106,7 +1132,9 @@ def documento_de_pago(pago_id: int, u: dict = Depends(exige("camarero", "encarga
 async def anular_pago(pid: int, pago_id: int, u: dict = Depends(exige("camarero", "encargado"))):
     """Solo se deshace mientras el pedido siga abierto (error de caja reciente)."""
     exigir_abierto(pid)
-    if not q1("SELECT id FROM pagos WHERE id=%s AND pedido_id=%s", (pago_id, pid)):
+    g = q1("""SELECT id, metodo, importe_cent, concepto FROM pagos
+              WHERE id=%s AND pedido_id=%s""", (pago_id, pid))
+    if not g:
         raise HTTPException(404, "Pago no encontrado")
     ya = facturacion.de_pago(pago_id)
     if ya:
@@ -1117,6 +1145,10 @@ async def anular_pago(pid: int, pago_id: int, u: dict = Depends(exige("camarero"
                                  "hay que rectificarla, no borrar el pago")
     q("UPDATE lineas_pedido SET pago_id=NULL WHERE pago_id=%s", (pago_id,))
     q("DELETE FROM pagos WHERE id=%s", (pago_id,))
+    auditoria.apuntar(u, auditoria.PAGO_ANULADO, "pagos", pago_id,
+                      antes=auditoria.euros(g["importe_cent"]), despues="deshecho",
+                      detalle=f"pedido {pid}, {g['metodo']}"
+                              + (f": {g['concepto']}" if g["concepto"] else ""))
     await hub.emitir("mesas")
     return pedido_completo(pid)
 
@@ -1216,7 +1248,7 @@ def crear_empleado(d: NuevoEmpleado, u: dict = Depends(exige("encargado"))):
 
 @app.patch("/api/empleados/{eid}")
 def editar_empleado(eid: int, d: CambioEmpleado, u: dict = Depends(exige("encargado"))):
-    actual = q1("SELECT id, escalafon FROM empleados WHERE id=%s", (eid,))
+    actual = q1("SELECT id, nombre, rol, escalafon FROM empleados WHERE id=%s", (eid,))
     if not actual:
         raise HTTPException(404, "Empleado no encontrado")
     if d.rol and d.rol not in ROLES:
@@ -1233,6 +1265,15 @@ def editar_empleado(eid: int, d: CambioEmpleado, u: dict = Depends(exige("encarg
     if campos:
         q(f"UPDATE empleados SET {', '.join(f'{k}=%s' for k in campos)} WHERE id=%s",
           (*campos.values(), eid))
+    # Quién manda es lo que se audita: el rol decide a qué pantallas entra y el escalafón, si toca
+    # la gestión. Un cambio de nombre o de PIN no reparte permisos y no ensucia el registro.
+    cambios = [(c, actual[c], campos[c]) for c in ("rol", "escalafon")
+               if campos.get(c) is not None and campos[c] != actual[c]]
+    if cambios:
+        auditoria.apuntar(u, auditoria.ROL_CAMBIADO, "empleados", eid,
+                          antes=", ".join(f"{c}={v}" for c, v, _ in cambios),
+                          despues=", ".join(f"{c}={n}" for c, _, n in cambios),
+                          detalle=actual["nombre"])
     return empleado(eid)
 
 
@@ -1264,7 +1305,7 @@ def nomina(u: dict = Depends(exige_nivel(2, "La nómina"))):
 @app.delete("/api/empleados/{eid}")
 def baja_empleado(eid: int, u: dict = Depends(exige("encargado"))):
     """No se borra: se da de baja. Sus pedidos históricos deben seguir teniendo autor."""
-    e = q1("SELECT id, escalafon FROM empleados WHERE id=%s", (eid,))
+    e = q1("SELECT id, nombre, rol, escalafon, activo FROM empleados WHERE id=%s", (eid,))
     if not e:
         raise HTTPException(404, "Empleado no encontrado")
     exigir_mando_sobre(u, e["escalafon"], "Dar de baja a")
@@ -1273,6 +1314,9 @@ def baja_empleado(eid: int, u: dict = Depends(exige("encargado"))):
     if quedan == 0:
         raise HTTPException(409, "Debe quedar al menos una persona de gestión activa")
     q("UPDATE empleados SET activo=0 WHERE id=%s", (eid,))
+    auditoria.apuntar(u, auditoria.EMPLEADO_BAJA, "empleados", eid,
+                      antes="activo" if e["activo"] else "ya estaba de baja", despues="baja",
+                      detalle=f"{e['nombre']} ({e['rol']}, {e['escalafon']})")
     return {"ok": True}
 
 
@@ -1526,13 +1570,17 @@ async def anotar_movimiento(d: MovimientoCaja, u: dict = Depends(exige("camarero
 
 @app.delete("/api/arqueo/movimientos/{mid}")
 async def borrar_movimiento(mid: int, u: dict = Depends(exige("encargado"))):
-    m = q1("""SELECT mc.id, a.estado FROM movimientos_caja mc JOIN arqueos a ON a.id=mc.arqueo_id
+    m = q1("""SELECT mc.id, mc.tipo, mc.importe_cent, mc.motivo, a.estado
+              FROM movimientos_caja mc JOIN arqueos a ON a.id=mc.arqueo_id
               WHERE mc.id=%s""", (mid,))
     if not m:
         raise HTTPException(404, "Movimiento no encontrado")
     if m["estado"] == "cerrado":
         raise HTTPException(409, "La caja de ese día ya está cerrada")
     q("DELETE FROM movimientos_caja WHERE id=%s", (mid,))
+    auditoria.apuntar(u, auditoria.MOVIMIENTO_BORRADO, "movimientos_caja", mid,
+                      antes=f"{m['tipo']} {auditoria.euros(m['importe_cent'])}", despues="borrado",
+                      detalle=m["motivo"])
     await hub.emitir("caja")
     return estado_caja(_hoy())
 
@@ -1828,6 +1876,12 @@ async def generar_precios(todos: bool = False, u: dict = Depends(exige("encargad
         nuevo = precio_sugerido(coste) if coste else max(295, f["precio_cent"] or 295)
         if nuevo != f["precio_cent"]:
             q("UPDATE productos SET precio_cent=%s WHERE id=%s", (nuevo, f["id"]))
+            # Un apunte por producto, no uno por tacada: lo que hay que poder contestar meses
+            # después es «¿cuánto valía ESTE plato el día 14?», y un «cambiados: 21» no lo contesta.
+            auditoria.apuntar(u, auditoria.PRECIO_CAMBIADO, "productos", f["id"],
+                              antes=auditoria.euros(f["precio_cent"]),
+                              despues=auditoria.euros(nuevo),
+                              detalle="recálculo de la carta desde el coste")
             tocados += 1
     await hub.emitir("carta")
     return {"revisados": len(filas), "cambiados": tocados}

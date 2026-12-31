@@ -4,9 +4,10 @@ Van en un módulo propio y no en `main.py` porque `main.py` son 3.751 líneas qu
 varias manos a la vez; y porque esto es, de hecho, el primer trozo de lo que la mejora 20 va a
 acabar partiendo en routers por área.
 
-Son **solo de lectura**. La cadena de huellas no tiene ruta para escribir ni para borrar: se sella
-al emitir la factura (`facturacion.emitir`) y aquí solo se comprueba. Poner una puerta de escritura
-sería poner justamente la puerta que la cadena existe para que no haya.
+Son **solo de lectura**, las tres. Ni la cadena de huellas ni el registro de auditoría tienen ruta
+para escribir ni para borrar: la cadena se sella al emitir la factura (`facturacion.emitir`) y la
+auditoría la escribe cada operación en su sitio. Poner aquí una puerta de escritura sería poner la
+puerta que estas dos cosas existen para que no haya.
 
 Cuidado con el orden: `/api/facturas/cadena` tiene que quedar registrada **antes** que la
 `/api/facturas/{fid}` de `main.py`, o «cadena» se intentaría leer como número de factura. Por eso
@@ -15,7 +16,7 @@ el `include_router` va en `main.py` justo después de crear la aplicación, y no
 """
 from fastapi import APIRouter, Depends
 
-from . import facturacion
+from . import auditoria, facturacion
 from .auth import exige
 
 router = APIRouter(prefix="/api", tags=["seguridad"])
@@ -30,3 +31,15 @@ def verificar_cadena_de_facturas(u: dict = Depends(exige("encargado"))):
     de la serie fiscal.
     """
     return facturacion.verificar_cadena()
+
+
+@router.get("/seguridad/auditoria")
+def ver_auditoria(fecha: str | None = None, empleado_id: int | None = None,
+                  accion: str | None = None, limite: int = 200,
+                  u: dict = Depends(exige("encargado"))):
+    """El registro de auditoría de un día, filtrable por empleado y por tipo de acción.
+
+    Solo se lee. No hay —ni va a haber— ruta para borrar de aquí: la tabla lo impide con un
+    disparador, para que nadie pueda quitar sus propias huellas ni desde el cliente de MariaDB.
+    """
+    return auditoria.consultar(fecha, empleado_id, accion, limite)
