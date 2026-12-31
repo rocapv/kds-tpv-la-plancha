@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estado de la instalación · Cantina Vesta-9</title>
+<link rel="stylesheet" href="/css/estilo.css?v=__V__">
+</head>
+<body>
+<header class="barra">
+  <h1>Estado de la instalación</h1>
+  <span id="equipo" class="tenue"></span>
+  <span class="hueco"></span>
+  <a href="/informe.html"><button>Informe</button></a>
+  <a href="/"><button>Inicio</button></a>
+  <span id="conexion" class="conexion"></span>
+</header>
+
+<main class="informe">
+  <section class="kpis" id="kpis"></section>
+
+  <section class="caja" id="caja-avisos" hidden>
+    <h3>Qué habría que mirar</h3>
+    <table id="avisos"></table>
+  </section>
+
+  <section class="dos" style="margin-top:.8rem">
+    <div class="caja"><h3>Versión en marcha</h3><table id="version"></table></div>
+    <div class="caja"><h3>Copias de seguridad</h3><table id="copias"></table></div>
+  </section>
+
+  <section class="dos" style="margin-top:.8rem">
+    <div class="caja"><h3>Caja</h3><table id="caja"></table></div>
+    <div class="caja"><h3>Disco</h3><table id="discos"></table></div>
+  </section>
+
+  <p class="tenue" style="margin-top:.8rem">
+    Esta pantalla no es más que <code>/api/parque</code> pintado. La misma respuesta la puede
+    pedir un panel central a cada local: por eso cada aviso lleva su clave.
+    <span id="mirado"></span>
+  </p>
+</main>
+
+<script src="/js/comun.js?v=__V__"></script>
+<script src="/js/sesion.js?v=__V__"></script>
+<script>
+// ── Formatos ──────────────────────────────────────────────────────────────────────────
+// Los tamaños se enseñan en la escala en que se habla de ellos: nadie dice «la copia ocupa
+// 41 millones de bytes». La unidad se elige sola y se queda en una cifra decimal.
+const tamano = b => {
+  if (b == null) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, n = Number(b);
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+};
+const pill = (grav, texto) => {
+  const color = grav === 'mal' ? 'var(--mal-tinta)' : grav === 'aviso' ? 'var(--aviso-tinta)' : 'var(--ok-tinta)';
+  const fondo = grav === 'mal' ? 'var(--mal-suave)' : grav === 'aviso' ? 'var(--aviso-suave)' : 'var(--ok-suave)';
+  return `<span class="estado" style="background:${fondo};color:${color}">${esc(texto)}</span>`;
+};
+const filas = pares => pares.filter(p => p).map(([k, v]) =>
+  `<tr><td class="tenue">${esc(k)}</td><td>${v}</td></tr>`).join('');
+const fecha = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+
+async function cargar() {
+  const d = await api('/parque');
+  $('#equipo').textContent = `${d.local || ''}${d.local ? ' · ' : ''}${d.equipo}`;
+  $('#mirado').textContent = ' Mirado a las ' + fecha(d.mirado_en).slice(11);
+
+  const copia = d.copias.ultima_completa;
+  const disco = d.discos[0] || {};
+  const z = d.arqueo.ultimo_cerrado;
+  $('#kpis').innerHTML = [
+    ['Salud', pill(d.salud, d.salud === 'ok' ? 'correcta' : d.salud === 'aviso' ? 'con avisos' : 'atención')],
+    ['Versión', `<code>${esc(d.version.corto || '—')}</code>`],
+    ['Última copia', copia ? `${copia.horas} h` : 'ninguna'],
+    ['Último cierre Z', z ? `${z.z_ejercicio}/${z.z_numero}` : '—'],
+    ['Disco libre', disco.libre_pct != null ? `${disco.libre_pct} %` : '—'],
+  ].map(([k, v]) => `<div class="kpi"><span class="tenue">${k}</span><b>${v}</b></div>`).join('');
+
+  $('#caja-avisos').hidden = !d.avisos.length;
+  $('#avisos').innerHTML = d.avisos.map(a =>
+    `<tr><td style="width:7em">${pill(a.gravedad, a.gravedad)}</td>
+         <td>${esc(a.texto)}</td>
+         <td class="tenue num"><code>${esc(a.clave)}</code></td></tr>`).join('');
+
+  const v = d.version;
+  $('#version').innerHTML = filas([
+    ['Commit', `<code>${esc(v.commit || '—')}</code>`],
+    ['Rama', esc(v.rama || '—')],
+    ['Fecha', fecha(v.fecha)],
+    ['Asunto', esc(v.asunto || '—')],
+    ['Árbol', v.limpio === null ? '<span class="tenue">sin repositorio aquí</span>'
+      : v.limpio ? pill('ok', 'limpio')
+      : pill('aviso', `${v.cuantos_sin_commitear} sin commitear`)],
+    v.sin_commitear?.length ? ['', `<pre class="tenue" style="margin:0;white-space:pre-wrap">${esc(v.sin_commitear.join('\n'))}</pre>`] : null,
+    ['Código tocado', fecha(v.codigo_tocado_en)],
+  ]);
+
+  const c = d.copias;
+  $('#copias').innerHTML = filas([
+    ['Completa', copia ? `${esc(copia.fichero)}<br><span class="tenue">${fecha(copia.momento)} · ${tamano(copia.tamano_bytes)}</span>` : pill('mal', 'ninguna')],
+    ['Guardadas', `${c.cuantas_completas} completas`],
+    ['Incremental', c.ultima_incremental ? `${fecha(c.ultima_incremental.momento)} · ${tamano(c.ultima_incremental.tamano_bytes)}` : '—'],
+    ['Cifrado', c.cifradas ? pill('ok', 'sí') : pill('mal', 'no')],
+    ['Clave privada', c.privada_aqui ? pill('mal', 'sigue en el equipo') : pill('ok', 'fuera de aquí')],
+    ['Fuera del equipo', c.destino_fuera ? esc(c.destino_fuera) : pill('aviso', 'sin destino')],
+    ['Último envío', c.ultimo_envio ? esc(c.ultimo_envio) : '—'],
+    ['Directorio', `<span class="tenue">${esc(c.directorio)}</span>`],
+  ]);
+
+  const a = d.arqueo;
+  $('#caja').innerHTML = filas([
+    ['Último cierre Z', z ? `${z.z_ejercicio}/${z.z_numero} · ${esc(String(z.fecha))}` : pill('aviso', 'ninguno')],
+    z ? ['Descuadre', `${euro(z.diferencia_cent || 0)} <span class="tenue">sobre ${euro(z.esperado_cent || 0)} esperados</span>`] : null,
+    z ? ['Cerrado por', `${esc(z.cerrado_por || '—')} · ${fecha(z.cerrado_en)}`] : null,
+    ['Días desde el cierre', a.dias_desde_el_cierre == null ? '—' : String(a.dias_desde_el_cierre)],
+    ['Caja abierta', a.abierto ? `${esc(String(a.abierto.fecha))} · fondo ${euro(a.abierto.fondo_cent)}` : 'no'],
+  ]);
+
+  $('#discos').innerHTML = '<tr><th>Dónde</th><th class="num">Libre</th><th class="num">Total</th><th class="num">%</th></tr>' +
+    d.discos.map(x => `<tr><td>${esc(x.que)}<br><span class="tenue">${esc(x.ruta)}</span></td>
+      <td class="num">${tamano(x.libre_bytes)}</td><td class="num">${tamano(x.total_bytes)}</td>
+      <td class="num">${x.libre_pct} %</td></tr>`).join('') +
+    `<tr><td>Base de datos</td><td colspan="3" class="num">${d.bd.ok
+      ? pill('ok', `contesta en ${d.bd.ms} ms`) + ` <span class="tenue">${esc(d.bd.version || '')}</span>`
+      : pill('mal', 'no contesta')}</td></tr>`;
+}
+
+// Esta pantalla se mira de tarde en tarde y se deja abierta en un rincón: medio minuto entre
+// vistazos es de sobra, y así `git status` no se lanza cada dos segundos en una máquina que
+// está sirviendo mesas.
+// (La pantalla está dada de alta en `guis_de()`, en backend/app/auth.py: sin eso, `exigirSesion`
+// devuelve al menú a quien la abra, por muy encargado que sea.)
+exigirSesion(['encargado']).then(() => {
+  const refrescar = () => cargar().catch(e => aviso(e.message, 'error'));
+  refrescar();
+  setInterval(refrescar, 30000);
+  conectarWS(() => {});
+});
+</script>
+</body>
+</html>
