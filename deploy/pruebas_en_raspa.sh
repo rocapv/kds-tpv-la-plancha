@@ -44,15 +44,23 @@ tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy .
   ssh raspa "rm -rf ~/$REMOTO/backend ~/$REMOTO/frontend ~/$REMOTO/deploy ~/$REMOTO/.github &&
              mkdir -p ~/$REMOTO && tar xf - -C ~/$REMOTO"
 
-# Entorno de pruebas propio, que hereda los paquetes del SISTEMA y añade lo que declaran los dos
-# ficheros de requisitos. Así no se toca el Python del sistema de Raspa.
+# Entorno de pruebas propio y **aislado de verdad**: ni los paquetes del usuario ni los del
+# sistema. Así la suite corre contra lo que declaran los dos ficheros de requisitos y nada más.
 #
-# `PYTHONNOUSERSITE=1` deja fuera `~/.local`, y eso cambia las cosas: sin ello, `pip` daba por
-# satisfechos los requisitos directos con lo que hubiera en el directorio del usuario y no metía sus
-# árboles de dependencias, de modo que la suite acababa tirando de `~/.local` —`pydantic`, `pluggy`,
-# `sniffio`, `click`— sin que nada lo dijera. El resultado podía cambiar porque alguien actualizara
-# un paquete suyo, sin tocar una línea del repositorio. Con la variable puesta, lo que no esté
-# declarado falla aquí y no en la máquina de otro.
+# Esto se hizo en dos pasos y conviene saber por qué, porque el primero no bastaba:
+#
+#   1. `PYTHONNOUSERSITE=1` dejó fuera `~/.local`. Sin ello, `pip` daba por satisfechos los
+#      requisitos directos con lo que hubiera en el directorio del usuario y no metía sus árboles de
+#      dependencias, de modo que la suite acababa tirando de ahí —`pydantic`, `pluggy`, `sniffio`,
+#      `click`— sin que nada lo dijera.
+#   2. Pero el entorno se seguía creando con `--system-site-packages`, así que `lxml`, `pyyaml` y
+#      `pillow` entraban por `/usr/lib/python3/dist-packages`. Estaban declarados y las versiones
+#      cumplían, o sea que en una máquina limpia `pip install -r` los habría traído: lo que no era
+#      hermético era la DEMOSTRACIÓN, y un `apt upgrade python3-lxml` podía mover el resultado sin
+#      tocar una línea del repositorio. Y tenía un efecto de lado feo: con `pillow` heredada, la rama
+#      de respaldo de `app/vision.py` —la que se usa cuando NO está— no se ejercitaba nunca.
+#
+# Cuesta dos minutos y medio la primera vez en Raspa (medido), y nada las siguientes.
 #
 # Las dependencias se instalan EN CADA EJECUCIÓN, no solo al crear el entorno, y los ficheros son
 # la fuente y no una lista escrita aquí. Las dos cosas vienen de un fallo real: con `python-escpos`
@@ -62,7 +70,7 @@ tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy .
 # no hace nada, así que cuesta un par de segundos y evita que vuelva a pasar.
 ssh raspa "set -e
   cd ~/$REMOTO
-  [ -x .venv/bin/python ] || python3 -m venv --system-site-packages .venv
+  [ -x .venv/bin/python ] || python3 -m venv .venv
   export PYTHONNOUSERSITE=1
   .venv/bin/pip -q install -r backend/requirements.txt -r backend/requirements-dev.txt
   cd backend && KDS_TEST_DB=$BD ../.venv/bin/python -m pytest ${*:-}"
