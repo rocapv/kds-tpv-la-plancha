@@ -25,14 +25,23 @@ SET NAMES utf8mb4;
 
 INSERT IGNORE INTO ajustes (clave, valor) VALUES
  ('impresion_activa', 'no'),   -- interruptor general; de fábrica, apagado
- ('impresion_ancho',  '42'),   -- caracteres por línea: 42 son 80 mm, 32 son 58 mm
- -- Cuando un destino es una ruta de fichero en vez de una impresora de red, tiene que caer DENTRO
- -- de esta carpeta y el fichero no puede pasar del tope. Las dos cosas son guardas de seguridad:
- -- el destino sale de `ajustes`, que cambia cualquier encargado desde una pantalla, y sin acotarlo
- -- «cambiar un ajuste» se convierte en «añadir bytes al final de cualquier fichero en el que el
- -- servicio pueda escribir». Vacío = no se permite imprimir a fichero.
- ('impresion_carpeta', ''),
- ('impresion_tope_kb', '2048');
+ ('impresion_ancho',  '42');   -- caracteres por línea: 42 son 80 mm, 32 son 58 mm
+
+-- NO se añaden aquí los ajustes de la impresión a fichero (`impresion_carpeta`, `impresion_tope_kb`)
+-- y hay dos motivos, los dos aprendidos a base de error:
+--
+--  1. **Este fichero ya está aplicado en los locales que hay en marcha.** `deploy/raspa/migrar.sh`
+--     lleva la cuenta por nombre de fichero en la tabla `migraciones`: lo que ya está apuntado no
+--     se vuelve a ejecutar nunca. Editar una migración vieja para añadirle una clave significa que
+--     esa clave NO EXISTIRÁ en ninguna máquina que ya la tenga puesta, y como `PUT /api/ajustes`
+--     contesta 404 cuando la clave no existe, nadie puede crearla desde la pantalla. Las pruebas no
+--     lo cazan: `conftest.py` levanta la base aplicando todos los `.sql` sobre una base vacía, así
+--     que editar una migración vieja sale siempre en verde. Vale para todo lo que se toque aquí.
+--  2. Y además esas dos no son ajustes: son **guardas de seguridad** contra lo que puede hacer
+--     quien edita los ajustes. Una guarda que vive en la misma tabla que vigila no guarda nada:
+--     basta poner la carpeta a `/` para que el destino vuelva a estar libre. Viven en el entorno
+--     del servicio (`KDS_IMPRESION_CARPETA`, `KDS_IMPRESION_TOPE_KB`, en `deploy/entorno.sh`), que
+--     es lo que la pantalla de ajustes no alcanza.
 
 -- Una por cada estación que haya en la carta, todas vacías. Se crean desde la propia tabla de
 -- estaciones para que no haya que repetir aquí la lista y para que no falte ninguna.

@@ -31,7 +31,7 @@ def _comanda():
 
 
 @pytest.fixture
-def ajustes(cliente, encargado, tmp_path):
+def ajustes(cliente, encargado, tmp_path, monkeypatch):
     """Pone ajustes y los deja como estaban, pase lo que pase en la prueba.
 
     Declara de entrada la carpeta de comandas: desde el arreglo de la mejora 6, un destino de
@@ -47,7 +47,9 @@ def ajustes(cliente, encargado, tmp_path):
             r = cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": str(valor)})
             assert r.status_code == 200, r.text
 
-    poner(impresion_carpeta=str(tmp_path))
+    # La carpeta de comandas es una variable del ENTORNO, no un ajuste: es una guarda contra lo
+    # que puede poner quien edita los ajustes, así que no puede vivir en la tabla que vigila.
+    monkeypatch.setenv("KDS_IMPRESION_CARPETA", str(tmp_path))
     yield poner
     for clave, valor in previos.items():
         cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": valor})
@@ -330,12 +332,12 @@ def test_la_conexion_lleva_reloj_y_el_plantón_no_tumba_la_comanda(cliente, cama
 
 
 def test_no_se_escribe_fuera_de_la_carpeta_de_comandas(cliente, camarero, encargado, ajustes,
-                                                        pedido, tmp_path):
+                                                       pedido, tmp_path, monkeypatch):
     """El destino sale de `ajustes`, y los ajustes los cambia cualquier encargado desde una
     pantalla: sin acotar, «cambiar un ajuste» sería «añadir bytes al final de cualquier fichero en
     el que el servicio pueda escribir»."""
     fuera = tmp_path.parent / "fuera-de-la-carpeta.bin"
-    ajustes(impresion_activa="si", impresion_carpeta=str(tmp_path), impresora_plancha=str(fuera))
+    ajustes(impresion_activa="si", impresora_plancha=str(fuera))
     cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
                  json={"producto_id": CHEESEBURGER, "cantidad": 1})
     r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
@@ -345,7 +347,8 @@ def test_no_se_escribe_fuera_de_la_carpeta_de_comandas(cliente, camarero, encarg
     assert not fuera.exists()
     # Y con la carpeta sin declarar tampoco se escribe en ningún sitio.
     dentro = tmp_path / "plancha.bin"
-    ajustes(impresion_carpeta="", impresora_plancha=str(dentro))
+    monkeypatch.delenv("KDS_IMPRESION_CARPETA", raising=False)
+    ajustes(impresora_plancha=str(dentro))
     cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
                  json={"producto_id": CHEESEBURGER, "cantidad": 1})
     r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
@@ -353,13 +356,14 @@ def test_no_se_escribe_fuera_de_la_carpeta_de_comandas(cliente, camarero, encarg
     assert not dentro.exists()
 
 
-def test_el_fichero_de_comandas_tiene_tope(cliente, camarero, encargado, ajustes, pedido, tmp_path):
+def test_el_fichero_de_comandas_tiene_tope(cliente, camarero, encargado, ajustes, pedido,
+                                           tmp_path, monkeypatch):
     """Una impresora de fichero que nadie vacía llena el disco de la Raspberry, y con el disco
     lleno no se cobra."""
     papel = tmp_path / "plancha.bin"
     papel.write_bytes(b"x" * 2048)
-    ajustes(impresion_activa="si", impresion_carpeta=str(tmp_path),
-            impresora_plancha=str(papel), impresion_tope_kb="1")
+    monkeypatch.setenv("KDS_IMPRESION_TOPE_KB", "1")
+    ajustes(impresion_activa="si", impresora_plancha=str(papel))
     cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
                  json={"producto_id": CHEESEBURGER, "cantidad": 1})
     r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)

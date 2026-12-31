@@ -17,6 +17,11 @@ Environment=KDS_DB_SOCKET=@DB_SOCKET@
 Environment=KDS_BIND=@BIND@
 # Redes que el servicio atiende (segunda capa, dentro de la aplicación).
 Environment=KDS_REDES=@REDES@
+# Impresión de comandas a fichero (mejora 6): carpeta permitida y tope. Vacía = no se permite.
+# Están aquí y no en `ajustes` porque son guardas contra lo que puede poner quien edita los
+# ajustes; ver `deploy/entorno.sh` y la cabecera de `app/comanda.py`.
+Environment=KDS_IMPRESION_CARPETA=@IMPRESION_CARPETA@
+Environment=KDS_IMPRESION_TOPE_KB=@IMPRESION_TOPE_KB@
 # Se sirve fullchain.pem, no cert.pem: la tableta tiene instalada la CA, pero el eslabón de en
 # medio lo manda el servidor. `deploy/certificado.sh` se encarga de que ese fichero exista
 # siempre, también en una instalación que venga del autofirmado de antes.

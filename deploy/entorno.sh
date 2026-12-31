@@ -47,6 +47,15 @@ KDS_VENV="${KDS_VENV:-$KDS_RAIZ/backend/.venv}"
 KDS_DATOS="${KDS_DATOS:-$KDS_HOME/.local/share/$KDS_PREFIJO-tpv}"
 KDS_CERT_DIR="${KDS_CERT_DIR:-$KDS_DATOS/certs}"
 
+# Impresión de comandas a FICHERO (mejora 6). Vacío = no se permite, que es como se instala.
+#
+# Vive aquí y no en la tabla `ajustes` a propósito: es una guarda contra lo que puede hacer quien
+# edita los ajustes, y una guarda que vive en la misma tabla que vigila no guarda nada —bastaría
+# poner la carpeta a `/` para que el destino de la impresora volviera a estar libre—. Un local que
+# quiera guardar copia de sus comandas en disco pone aquí una carpeta suya y reinstala la unidad.
+KDS_IMPRESION_CARPETA="${KDS_IMPRESION_CARPETA:-}"
+KDS_IMPRESION_TOPE_KB="${KDS_IMPRESION_TOPE_KB:-2048}"
+
 # ── 2 · Base de datos ─────────────────────────────────────────────────────────
 KDS_DB_NAME="${KDS_DB_NAME:-kds_tpv}"
 KDS_DB_USER="${KDS_DB_USER:-$KDS_USUARIO}"
@@ -174,6 +183,8 @@ kds_marcas() {
     "@PUERTO_HTTP@=$KDS_PUERTO_HTTP" \
     "@PUERTO_API@=$KDS_PUERTO_API" \
     "@SERVIDOR@=$KDS_SERVIDOR" \
+    "@IMPRESION_CARPETA@=$KDS_IMPRESION_CARPETA" \
+    "@IMPRESION_TOPE_KB@=$KDS_IMPRESION_TOPE_KB" \
     "@DEP_BD@="
 }
 

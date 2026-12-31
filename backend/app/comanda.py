@@ -23,6 +23,7 @@ la comanda ya está en la pantalla y en la base de datos. Por eso `imprimir()` d
 pasado en vez de reventar, y quien la llama decide. Es el único sitio de todo el proyecto donde se
 traga un error a propósito, y por eso queda escrito aquí.
 """
+import os
 import socket
 from datetime import datetime
 from pathlib import Path
@@ -129,18 +130,29 @@ def construir(comanda: dict, estacion: str | None = None, cols: int | None = Non
 
 
 # ─────────────── El envío ───────────────
+# Las dos guardas de la impresión a fichero salen del ENTORNO del servicio y no de la tabla
+# `ajustes`, y eso es justo lo que las hace guardas. Una guarda que vive en la misma tabla que
+# vigila no guarda nada: si `impresion_carpeta` fuera un ajuste, el encargado la pondría a `/` y el
+# destino volvería a estar libre; se habría subido el listón de un ajuste a dos y nada más. Aquí el
+# modelo de amenaza es precisamente quien edita los ajustes, así que la carpeta tiene que estar
+# donde esa pantalla no llega: `deploy/entorno.sh` y el `Environment=` de la unidad.
+VARIABLE_CARPETA = "KDS_IMPRESION_CARPETA"
+VARIABLE_TOPE = "KDS_IMPRESION_TOPE_KB"
+TOPE_POR_DEFECTO_KB = 2048
+
+
 def carpeta_de_ficheros() -> Path | None:
-    """La única carpeta donde se permite escribir comandas a fichero. Vacío = no se permite."""
-    puesta = _ajuste("impresion_carpeta", "")
+    """La única carpeta donde se permite escribir comandas a fichero. Sin variable, no se permite."""
+    puesta = (os.getenv(VARIABLE_CARPETA) or "").strip()
     return Path(puesta).resolve() if puesta else None
 
 
 def tope_de_fichero() -> int:
     """Tamaño máximo del fichero de comandas, en bytes."""
     try:
-        return max(1024, int(_ajuste("impresion_tope_kb", "2048")) * 1024)
+        return max(1024, int(os.getenv(VARIABLE_TOPE) or TOPE_POR_DEFECTO_KB) * 1024)
     except ValueError:
-        return 2048 * 1024
+        return TOPE_POR_DEFECTO_KB * 1024
 
 
 def _a_fichero(ruta: str, datos: bytes) -> None:
@@ -154,7 +166,7 @@ def _a_fichero(ruta: str, datos: bytes) -> None:
     """
     carpeta = carpeta_de_ficheros()
     if carpeta is None:
-        raise PermissionError("no hay carpeta de comandas configurada (ajuste «impresion_carpeta»)")
+        raise PermissionError(f"no hay carpeta de comandas configurada (variable {VARIABLE_CARPETA})")
     destino = Path(ruta).resolve()
     if carpeta != destino.parent and carpeta not in destino.parents:
         raise PermissionError(f"«{ruta}» está fuera de la carpeta de comandas ({carpeta})")
