@@ -379,6 +379,51 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Antes del primer despliegue de verdad (31/12/2026) — LEER
+
+Tres cosas que harán tropezar el primer `desplegar.sh` en Raspa, y ninguna es un fallo del código:
+es que el guion y la máquina no se conocen todavía.
+
+1. **`desplegar.sh` reinicia `kds-tpv.service` y `kds-tpv-http.service`, y en Raspa esas unidades de
+   usuario no están instaladas.** Lo que atiende allí es un `uvicorn` en `127.0.0.1:8092` levantado
+   por otra vía. O se instalan las unidades (`deploy/instalar.sh`) o hay que decirle al guion qué
+   reiniciar. Hasta entonces, el paso 5 de 5 falla con el servicio ya actualizado.
+2. **La puerta de integración continua necesita `KDS_CI_REPO`** y o bien `gh` con sesión o bien
+   `KDS_CI_TOKEN`. Sin eso contesta `desconocido` y el despliegue se niega, que es lo correcto —ante
+   la duda no se despliega— pero significa que el primer intento se para ahí. Salida de emergencia
+   documentada: `KDS_SIN_CI=1`, que lo dice por pantalla.
+3. **El flujo de integración continua no se ha ejecutado nunca.** Su primera ejecución hay que
+   mirarla; lo más probable es que pida un ajuste en el paso de MariaDB.
+
+## Pruebas flojas detectadas y no tocadas (31/12/2026)
+
+No son de ningún bloque de los que se han trabajado, así que **no se han tocado**: quedan apuntadas
+para quien las arregle, porque las tres aprueban sin comprobar lo que dicen comprobar.
+
+- `test_tope_pantallas.py:37` (`test_recogida_tambien_tiene_tope`) **no siembra ni un pedido**, así
+  que su aserción es `len([]) <= 24`: no puede fallar nunca, ni aunque el tope desapareciera.
+- `test_tope_pantallas.py:25` y `test_almacen.py:118` tienen **aserciones ramificadas** que aprueban
+  con cualquiera de los dos resultados posibles. Una prueba que acepta las dos respuestas no mide.
+
+## Para la mejora 19, que la va a encontrar sucia
+
+Lo que hay que saber antes de escribir el aplicador con versión en la base, comprobado el 31/12:
+
+- `01_schema.sql`, `02_seed.sql` y `22_pedido_cliente.sql` **fallan si se aplican dos veces** (el
+  primero empieza con `DROP TABLE`; el último tiene un `ADD CONSTRAINT` sin `IF NOT EXISTS`). El
+  aplicador tiene que saber que los dos primeros no se aplican nunca de forma automática, que es lo
+  que ya hace `deploy/raspa/migrar.sh`.
+- **El número 11 está duplicado**: `11_carta_completa.sql` y `11_cliente.sql`, las dos aplicadas en
+  septiembre. O sea que la serie **nace sucia** y un aplicador que ordene por número y dé por hecho
+  que el número es único se va a encontrar con eso el primer día. Ordenar por nombre de fichero
+  completo, como hace el migrador actual, lo sortea; conviene dejarlo dicho en el código nuevo.
+- Y una corrección de algo que escribí mal en un mensaje de commit: dije que `37_impresion.sql`
+  «vuelve a su estado aplicado» tras sacarle dos claves. **No es byte a byte** el fichero de
+  `55c15a4` —cambia un comentario y se añaden veinte líneas de explicación—; lo que es idéntico es
+  el SQL ejecutable, que es lo que importaba, pero la frase estaba mal dicha. Mismo caso en
+  `4972edd`, que editó `29_huella_facturas.sql`. Ninguna de las dos está aplicada en ningún sitio: la
+  tabla `migraciones` del local termina en `27_factura_a_peticion.sql`.
+
 ## Bloque 5: lo que queda fuera (31/12/2026, mejoras 17 y 18)
 
 **Pantallas de cocina emparejadas (mejora 17).** Hecho el emparejamiento, el alta desde ajustes y la
