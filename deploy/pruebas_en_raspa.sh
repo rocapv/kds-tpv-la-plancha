@@ -6,14 +6,24 @@
 # y lanza allí pytest. No toca la copia de producción (~/kds_tpv) ni la base de datos real:
 # conftest crea y destruye `kds_tpv_test`.
 #
-#   sh deploy/pruebas_en_raspa.sh                  todas las pruebas
+#   sh deploy/pruebas_en_raspa.sh                  todas las pruebas (unos 14 minutos)
 #   sh deploy/pruebas_en_raspa.sh pruebas/test_x.py -x    lo que se le pase va a pytest
+#
+# La suite entera tarda del orden de un CUARTO DE HORA en Raspa, no dos minutos: hay que esperarla.
+# Si se lanza en segundo plano, no se mira el fichero de salida cada poco: se espera al final.
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Cada agente que trabaje a la vez necesita SU directorio y SU base de datos de pruebas, o se
 # pisan: el guion borra y recrea lo que hay en el directorio, y conftest hace DROP de la base.
 REMOTO="${KDS_RASPA_DIR:-pruebas_mejoras_kds}"
+# El nombre se valida igual que la base, y por un motivo más serio: abajo se usa dentro de un
+# `rm -rf ~/$REMOTO/...`. Un valor con `/` o con `..` dentro convertiría esa línea en un borrado en
+# cualquier parte del disco del usuario. Solo letras, números, guiones y guiones bajos.
+case "$REMOTO" in
+  *[!A-Za-z0-9_-]*|"")
+    echo "✋ KDS_RASPA_DIR='$REMOTO' no vale: solo letras, números, '-' y '_'" >&2; exit 2 ;;
+esac
 # OJO: en Raspa el usuario `kds` solo tiene permisos sobre `kds_tpv_test` y `kds_tpv_test_%`.
 # Un nombre fuera de ese patrón (p. ej. `kds_test_x`) falla con error de permisos.
 BD="${KDS_TEST_DB:-kds_tpv_test}"
@@ -28,8 +38,15 @@ cd "$RAIZ"
 tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy |
   ssh raspa "rm -rf ~/$REMOTO/backend ~/$REMOTO/frontend ~/$REMOTO/deploy && mkdir -p ~/$REMOTO && tar xf - -C ~/$REMOTO"
 
-# Entorno de pruebas propio, que hereda los paquetes del sistema y añade lo que declaran los dos
+# Entorno de pruebas propio, que hereda los paquetes del SISTEMA y añade lo que declaran los dos
 # ficheros de requisitos. Así no se toca el Python del sistema de Raspa.
+#
+# `PYTHONNOUSERSITE=1` deja fuera `~/.local`, y eso cambia las cosas: sin ello, `pip` daba por
+# satisfechos los requisitos directos con lo que hubiera en el directorio del usuario y no metía sus
+# árboles de dependencias, de modo que la suite acababa tirando de `~/.local` —`pydantic`, `pluggy`,
+# `sniffio`, `click`— sin que nada lo dijera. El resultado podía cambiar porque alguien actualizara
+# un paquete suyo, sin tocar una línea del repositorio. Con la variable puesta, lo que no esté
+# declarado falla aquí y no en la máquina de otro.
 #
 # Las dependencias se instalan EN CADA EJECUCIÓN, no solo al crear el entorno, y los ficheros son
 # la fuente y no una lista escrita aquí. Las dos cosas vienen de un fallo real: con `python-escpos`
@@ -40,6 +57,7 @@ tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy |
 ssh raspa "set -e
   cd ~/$REMOTO
   [ -x .venv/bin/python ] || python3 -m venv --system-site-packages .venv
+  export PYTHONNOUSERSITE=1
   .venv/bin/pip -q install -r backend/requirements.txt -r backend/requirements-dev.txt
   cd backend && KDS_TEST_DB=$BD ../.venv/bin/python -m pytest ${*:-}"
 # OJO: no se le pasa -q. `pytest.ini` ya lo trae, y dos -q equivalen a -qq, que esconde la

@@ -191,14 +191,32 @@ def test_cocina_no_toca_la_agenda(cliente, cocina):
     assert cliente.get("/api/reservas", headers=cocina).status_code == 403
 
 
-def test_el_camarero_se_salta_la_antelacion_pero_no_el_solape(cliente, camarero):
+def test_el_camarero_se_salta_la_antelacion_pero_no_el_solape(cliente, camarero, encargado):
     """Coge el teléfono con el cliente en la puerta: puede reservar para dentro de cinco
-    minutos, pero no meter dos grupos en la misma mesa a la vez."""
+    minutos, pero no meter dos grupos en la misma mesa a la vez.
+
+    **El horario del local se abre de par en par durante la prueba y se deja como estaba.** Antes
+    esto era un `pytest.skip("fuera del horario de servicio")`, y eso convertía el resultado de la
+    suite en una función de la hora a la que se ejecutara: la misma orden daba 483 pasan a las
+    14:00 y 482 pasan + 1 se salta a las 16:01, sin que cambiara ni una línea del repositorio. Una
+    prueba cuyo resultado depende del reloj no mide nada, y además hace que nadie pueda cantar un
+    recuento. El horario está en `ajustes`, así que se mueve desde la propia prueba.
+    """
     reservas = _reservas()
+    de_antes = cliente.get("/api/ajustes", headers=encargado).json()["reserva_horario"]
+    assert cliente.put("/api/ajustes/reserva_horario", headers=encargado,
+                       json={"valor": "00:00-23:59"}).status_code == 200
+    try:
+        _comprueba_la_antelacion(cliente, camarero, reservas)
+    finally:
+        cliente.put("/api/ajustes/reserva_horario", headers=encargado,
+                    json={"valor": de_antes})
+
+
+def _comprueba_la_antelacion(cliente, camarero, reservas):
     ahora_mismo = (datetime.now() + timedelta(minutes=5)).replace(microsecond=0)
-    cfg = reservas.config()
-    if not reservas.en_horario(ahora_mismo, cfg):
-        pytest.skip("fuera del horario de servicio")
+    assert reservas.en_horario(ahora_mismo, reservas.config()), \
+        "con el horario abierto de par en par, cualquier hora vale"
     r = cliente.post("/api/reservas", headers=camarero,
                      json={"hora": ahora_mismo.isoformat(), "comensales": 6, "nombre": "Puerta"})
     assert r.status_code == 201, r.text

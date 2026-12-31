@@ -7,3 +7,9 @@ segno==1.6.*          # el QR de las mesas, en SVG y sin dependencias
 # La aplicación NO la necesita para arrancar: `app/comanda.py` la importa dentro de un `try` y,
 # sin ella, el TPV funciona igual y sin impresora. Un local sin impresora puede no instalarla.
 python-escpos==3.1.*
+
+# OPCIONAL, y por eso va comentada: `app/vision.py` reescala la foto antes de mandarla al
+# reconocedor, y sin Pillow la manda tal cual y lo avisa (import dentro de un `try`). No está en
+# la instalación de fábrica porque en una Raspberry pesa y casi ningún local usa esa pantalla.
+# Un local que la quiera, la instala a mano:
+#   pip install 'pillow==11.*'
