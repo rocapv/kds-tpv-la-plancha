@@ -6,6 +6,10 @@ seguridad se está haciendo (`copia.sh estado`), si el día anterior quedó arqu
 datos), cuánto queda de disco (`df`) y si la API contesta (`/api/salud`). Esto lo junta en una
 respuesta y lo enseña en una pantalla, para no tener que entrar por SSH a mirar cinco cosas.
 
+Desde la mejora 19 son seis: también **en qué versión está el esquema de la base**, que es la
+pregunta que explica de golpe media lista de síntomas raros cuando un despliegue ha dejado el código
+y la base en sitios distintos.
+
 **Pensado para dieciocho bares.** La respuesta es plana, sin HTML ni textos de pantalla: un panel
 central podrá pedir `/api/parque` a cada local y pintar una fila por bar sin interpretar nada. Por
 eso cada aviso lleva una `clave` estable (`copia_vieja`, `disco_lleno`…) además del texto en
@@ -221,7 +225,23 @@ def bd() -> dict:
         return {"ok": False, "ms": None, "version": None, "error": str(e)[:200]}
 
 
-def _avisos(aj: dict, v: dict, c: dict, caja: dict, ds: list[dict], base: dict) -> list[dict]:
+def esquema() -> dict:
+    """La versión del esquema de la base (mejora 19), que es la quinta cosa que había que ir a mirar.
+
+    Aquí es donde más falta hace de las tres: `/api/salud` lo contesta para una máquina y el journal
+    para quien entre por SSH, pero este panel es lo que mira una persona cuando «va raro», y «la base
+    no es de la misma versión que el código» explica de golpe media lista de síntomas raros.
+    """
+    from . import migraciones
+    try:
+        return migraciones.revision()
+    except Exception as e:                             # noqa: BLE001 — se informa, no se traga
+        return {"ok": False, "tabla": False, "aplicadas": 0, "pendientes": [], "cambiadas": [],
+                "sin_huella": 0, "error": str(e)[:200]}
+
+
+def _avisos(aj: dict, v: dict, c: dict, caja: dict, ds: list[dict], base: dict,
+            esq: dict) -> list[dict]:
     """Lo que habría que mirar, de peor a mejor. `clave` es lo que compara un panel central."""
     max_horas = _umbral(aj, "parque_copia_max_horas", 48)
     min_pct = _umbral(aj, "parque_disco_min_pct", 10)
@@ -255,6 +275,17 @@ def _avisos(aj: dict, v: dict, c: dict, caja: dict, ds: list[dict], base: dict) 
     elif caja["dias_desde_el_cierre"] > max_dias:
         apunta("arqueo_atrasado", "aviso",
                f"El último cierre Z es de hace {caja['dias_desde_el_cierre']} días")
+    if esq["cambiadas"]:
+        apunta("esquema_cambiado", "mal",
+               "Hay migraciones aplicadas cuyo fichero ha cambiado desde entonces: "
+               + ", ".join(esq["cambiadas"]))
+    elif not esq["tabla"]:
+        apunta("esquema_sin_tabla", "aviso",
+               "No se puede saber en qué versión está el esquema (falta `esquema_version`)")
+    elif esq["pendientes"]:
+        apunta("esquema_atrasado", "aviso",
+               f"Faltan {len(esq['pendientes'])} migraciones por aplicar: "
+               + ", ".join(esq["pendientes"]))
     if v["limpio"] is False:
         apunta("arbol_sucio", "aviso",
                f"Hay {v.get('cuantos_sin_commitear', 0)} cambios sin commitear: "
@@ -266,7 +297,8 @@ def estado() -> dict:
     """La fotografía entera. Esto es lo que lee el panel, de aquí o de un día de dieciocho bares."""
     aj = _ajustes()
     base, v, c, caja, ds = bd(), version(), copias(), arqueo(), discos()
-    avisos = _avisos(aj, v, c, caja, ds, base)
+    esq = esquema()
+    avisos = _avisos(aj, v, c, caja, ds, base, esq)
     salud = "mal" if any(a["gravedad"] == "mal" for a in avisos) else ("aviso" if avisos else "ok")
     return {
         "local": aj.get("local_nombre") or "",
@@ -279,6 +311,7 @@ def estado() -> dict:
         "arqueo": caja,
         "discos": ds,
         "bd": base,
+        "esquema": esq,
         "umbrales": {"copia_max_horas": _umbral(aj, "parque_copia_max_horas", 48),
                      "disco_min_pct": _umbral(aj, "parque_disco_min_pct", 10),
                      "arqueo_max_dias": _umbral(aj, "parque_arqueo_max_dias", 2)},

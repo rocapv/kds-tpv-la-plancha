@@ -13,9 +13,7 @@ OJO con el nombre de las bases: en Raspa el usuario solo tiene permisos sobre `k
 `kds_tpv_test_%`, así que cualquier otro nombre falla con error de permisos y no con error de
 prueba.
 """
-import os
 import shutil
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -23,8 +21,12 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-falta_mariadb = pytest.mark.skipif(shutil.which("mariadb") is None,
-                                   reason="hace falta el cliente mariadb")
+# AQUÍ NO HAY NINGÚN `skipif` POR EL CLIENTE DE MARIADB, y es a propósito. Había uno
+# (`falta_mariadb`) en ocho de las pruebas de este fichero, y **no podía dispararse nunca**: la fixture
+# de sesión de `conftest.py` monta la base con ese mismo cliente, así que si faltara se llevaría por
+# delante la suite entera antes de llegar a esta línea. Un skip que no protege de nada es peor que
+# ninguno: parece que cubre un caso, y lo que hace es dejar la puerta abierta a que un día todo esto
+# se salte en silencio y el verde no signifique nada. Es el patrón que este proyecto tiene prohibido.
 
 
 def _migraciones():
@@ -73,7 +75,6 @@ def test_las_dos_que_no_se_aplican_solas_estan_fuera():
 
 
 # ─────────────── Sobre una base vacía ───────────────
-@falta_mariadb
 def test_sobre_una_base_vacia_lo_aplica_todo_en_orden(base):
     m = _migraciones()
     d = m.aplicar(RAIZ, base, instalar=True)
@@ -87,7 +88,6 @@ def test_sobre_una_base_vacia_lo_aplica_todo_en_orden(base):
         assert tabla in tablas, f"falta {tabla}"
 
 
-@falta_mariadb
 def test_no_repite_lo_que_ya_esta_puesto(base):
     """«Sabe qué falta y lo aplica sin repetir», que es el encargo. La segunda pasada no toca nada."""
     m = _migraciones()
@@ -99,7 +99,6 @@ def test_no_repite_lo_que_ya_esta_puesto(base):
 
 
 # ─────────────── Sobre una base ya migrada: el caso de verdad ───────────────
-@falta_mariadb
 def test_sobre_una_base_ya_migrada_aplica_solo_el_salto(base):
     """El caso del local: está en la 27 y el repositorio en la 41, así que al actualizar se aplican
     catorce de golpe. Esto reproduce ese salto exacto.
@@ -116,25 +115,43 @@ def test_sobre_una_base_ya_migrada_aplica_solo_el_salto(base):
                    if f.name not in m.A_MANO and int(f.name[:2]) <= 27]
     for f in hasta_la_27:
         base.ejecuta_fichero(f)
-        base.ejecuta(f"INSERT IGNORE INTO migraciones (fichero) VALUES ('{f.name}')")
+        base.ejecuta(f"INSERT IGNORE INTO migraciones (fichero) VALUES ({m.comilla(f.name)})")
 
     # Y ahora el salto.
     d = m.aplicar(RAIZ, base)
     assert d["fallo"] is None, d["fallo"]
     assert not d["pendientes"]
-    assert len(d["aplicadas"]) >= 13, f"el salto tenía que ser grande: {d['aplicadas']}"
+    # **Catorce exactas, no «trece o más».** Con un suelo, una migración puede desaparecer del
+    # repositorio sin que esta prueba se entere, que es justo lo que viene a vigilar: el salto del
+    # bar es de la 27 a la 41 y son catorce ficheros. Si mañana se añade la 42, esto se pone en 15
+    # a mano y de paso alguien mira si el salto sigue siendo el que dice la cabecera del módulo.
+    assert len(d["aplicadas"]) == 14, f"el salto es de catorce: {d['aplicadas']}"
     assert all(int(n[:2]) > 27 for n in d["aplicadas"]), \
         f"no se puede reaplicar nada de lo que ya estaba: {d['aplicadas']}"
 
     # La cuenta vieja se importa, no se pierde: es el único registro de cuándo se aplicó cada cosa.
     puestas = m.aplicadas(base)
     assert "27_factura_a_peticion.sql" in puestas
-    assert puestas["27_factura_a_peticion.sql"] is None, \
-        "lo importado va con huella NULL: aplicado antes de que hubiera huellas"
     assert puestas["41_esquema_version.sql"], "lo aplicado ahora sí lleva huella"
+    # Y lo importado se SELLA en esta misma pasada: entró con huella NULL —«aplicada antes de que
+    # hubiera huellas»— y sale con la del contenido de hoy. Lo que eso significa y lo que no está
+    # en `migraciones.sellar_las_de_antes`, y resumido: no comprueba el pasado, pero a partir de
+    # aquí esos ficheros se pueden verificar igual que los demás. Sin esto, las veintiséis que el
+    # bar ya tiene puestas se podían editar eternamente sin que saltara nada.
+    assert puestas["27_factura_a_peticion.sql"] == m.huella_de(RAIZ / "sql" / "27_factura_a_peticion.sql"), \
+        "lo importado se sella con el contenido de hoy en la primera pasada que aplica"
+    assert "27_factura_a_peticion.sql" in d["selladas"]
+    assert len(d["selladas"]) == len(hasta_la_27), \
+        f"se sellan todas las que venían de la tabla vieja: {d['selladas']}"
+    nota = base.consulta("SELECT notas FROM esquema_version "
+                         "WHERE fichero='27_factura_a_peticion.sql'")[0][0]
+    assert "sellada" in nota, f"una fila sellada tiene que decirlo: {nota}"
+    # Y una segunda pasada no vuelve a sellar nada ni a aplicar nada.
+    otra = m.aplicar(RAIZ, base)
+    assert otra["selladas"] == [] and otra["aplicadas"] == []
+    assert not otra["cambiadas"], f"recién sellada no puede salir como cambiada: {otra['cambiadas']}"
 
 
-@falta_mariadb
 def test_todas_las_migraciones_se_pueden_aplicar_dos_veces(base):
     """Una migración que no se puede reaplicar es una mina para cualquier recuperación de copia o
     cualquier reintento, y había una: `22_pedido_cliente.sql` fallaba con «Duplicate CHECK
@@ -144,20 +161,24 @@ def test_todas_las_migraciones_se_pueden_aplicar_dos_veces(base):
     m = _migraciones()
     base.ejecuta_fichero(RAIZ / "sql" / "01_schema.sql")
     base.ejecuta_fichero(RAIZ / "sql" / "02_seed.sql")
-    rotas = []
+    rotas, miradas = [], 0
     for f in m.ficheros(RAIZ):
         if f.name in m.A_MANO:
             continue
+        miradas += 1
         try:
             base.ejecuta_fichero(f)
             base.ejecuta_fichero(f)          # la segunda vez es la que importa
         except RuntimeError as e:
             rotas.append(f"{f.name}: {e}")
+    # SUELO. `assert not rotas` aprueba con la lista vacía, así que sin esto la prueba también
+    # aprobaría si `ficheros()` dejara de encontrar nada —un glob que cambie, un directorio que se
+    # mueva— y nadie se enteraría de que ya no se está mirando ni un fichero.
+    assert miradas >= 39, f"solo se han mirado {miradas} migraciones: ¿dónde está el resto?"
     assert not rotas, "migraciones que no se pueden aplicar dos veces:\n" + "\n".join(rotas)
 
 
 # ─────────────── Lo que le faltaba al aplicador viejo ───────────────
-@falta_mariadb
 def test_avisa_de_una_migracion_aplicada_cuyo_fichero_ha_cambiado(base, tmp_path):
     """Lo que de verdad añade esta mejora, y lo que más falta ha hecho aquí: **dos veces en un mismo
     día se editó una migración ya commiteada**, y las dos veces hubo que ir a comprobar a mano
@@ -190,7 +211,40 @@ def test_avisa_de_una_migracion_aplicada_cuyo_fichero_ha_cambiado(base, tmp_path
     assert otra["aplicadas"] == []
 
 
-@falta_mariadb
+def test_con_una_migracion_cambiada_el_aplicador_sale_con_error(base, tmp_path, monkeypatch):
+    """**Avisar no basta: tiene que parar el despliegue.** Esta es la prueba del arreglo.
+
+    `deploy/raspa/actualizar.sh` hace `bash deploy/raspa/migrar.sh || deshacer`, y `migrar.sh`
+    delega aquí. Mientras aplicar devolviera 0, el aviso de «esta migración ha cambiado» se quedaba
+    en una línea del journal con el despliegue ya dentro y el bar sirviendo: exactamente el aviso que
+    nadie lee. Ahora el aplicador sale distinto de 0 y el despliegue se deshace solo.
+
+    Se prueba sobre el `_cli` de verdad —la puerta por la que entra `migrar.sh`— y no sobre
+    `aplicar()`, porque lo que se arregló es el código de salida, que vive en `_cli`.
+    """
+    m = _migraciones()
+    copia = tmp_path / "sql"
+    copia.mkdir()
+    for f in m.ficheros(RAIZ):
+        shutil.copy(f, copia / f.name)
+    for n in m.A_MANO:
+        shutil.copy(RAIZ / "sql" / n, copia / n)
+    # `_cli` saca la raíz de su propio `__file__`; lo único que hace con ella es pedir los ficheros.
+    monkeypatch.setattr(m, "ficheros", lambda raiz: sorted(copia.glob("[0-9][0-9]_*.sql"),
+                                                           key=m._orden))
+    monkeypatch.setenv("KDS_DB_NAME", base.base)
+
+    assert m._cli(["--instalar"]) == 0, "sin nada cambiado, el aplicador sale bien"
+    tocada = copia / "39_alertas.sql"
+    tocada.write_text(tocada.read_text(encoding="utf-8") + "\n-- un comentario de más\n",
+                      encoding="utf-8")
+
+    assert m._cli(["--mirar"]) == 1, "mirar ya salía con error, y tiene que seguir saliendo"
+    assert m._cli([]) == 1, "y APLICANDO también: es lo que para el despliegue"
+    # Y no ha reaplicado nada para llegar a ese 1: parar no es deshacer.
+    assert m.estado(tmp_path, base)["cambiadas"] == ["39_alertas.sql"]
+
+
 def test_una_que_falla_para_el_aplicador_y_deja_lo_anterior_apuntado(base, tmp_path):
     """Si la novena falla, las ocho anteriores quedan apuntadas y el reintento sigue por donde se
     quedó. Seguir adelante dejaría la base a medias sin decirlo, que es como se pierde una tarde
@@ -216,7 +270,6 @@ def test_una_que_falla_para_el_aplicador_y_deja_lo_anterior_apuntado(base, tmp_p
     assert d["pendientes"] == ["98_rota.sql", "99_despues.sql"]
 
 
-@falta_mariadb
 def test_el_que_mira_no_toca_nada(base):
     """`--mirar` tiene que poder usarse en un local en marcha sin miedo."""
     m = _migraciones()
@@ -226,7 +279,72 @@ def test_el_que_mira_no_toca_nada(base):
     assert d["pendientes"] == [] and m.aplicadas(base) == antes
 
 
-@falta_mariadb
+# ─────────────── La comprobación al arrancar, que es parte del criterio ───────────────
+# «Comprobación al arrancar» estaba en el «hecho =» de la mejora y no estaba hecha: nadie fuera del
+# aplicador leía `esquema_version`, así que la respuesta existía y había que ir a buscarla por SSH.
+# Ahora se mira en el arranque del servicio, en `/api/salud` y en `/api/parque`.
+def test_al_arrancar_se_comprueba_el_esquema_y_se_dice_en_voz_alta():
+    """Contra la base de pruebas de verdad, que tiene el esquema entero puesto y apuntado."""
+    m = _migraciones()
+    dicho = []
+    r = m.avisar_al_arrancar(imprimir=dicho.append)
+    assert r["tabla"] and r["ok"], r
+    assert r["aplicadas"] >= 39, f"la base de pruebas tiene el esquema entero: {r}"
+    assert not r["pendientes"] and not r["cambiadas"]
+    assert dicho and "esquema al día" in dicho[0], dicho
+
+
+def test_al_arrancar_se_avisa_de_lo_que_no_cuadra(monkeypatch):
+    """Y los tres casos dicen cuál es, no «algo pasa»: lo que se lee es el journal de una máquina
+    que está en un bar, y el nombre del fichero es la diferencia entre entender el problema y
+    tener que ir a buscarlo."""
+    m = _migraciones()
+    casos = [
+        ({"tabla": False, "error": "no existe la tabla"}, "no se puede comprobar"),
+        ({"tabla": True, "cambiadas": ["22_pedido_cliente.sql"], "pendientes": []},
+         "22_pedido_cliente.sql"),
+        ({"tabla": True, "cambiadas": [], "pendientes": ["42_lo_nuevo.sql"]}, "42_lo_nuevo.sql"),
+    ]
+    for falso, esperado in casos:
+        monkeypatch.setattr(m, "revision", lambda **_: falso)
+        dicho = []
+        m.avisar_al_arrancar(imprimir=dicho.append)
+        assert dicho and esperado in dicho[0], (falso, dicho)
+
+
+def test_la_salud_dice_en_que_version_esta_el_esquema(cliente):
+    """Es lo que consulta `actualizar.sh` nada más reiniciar: si el despliegue ha dejado la base y
+    el código en versiones distintas, se ve ahí sin preguntar nada más."""
+    r = cliente.get("/api/salud")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["ok"] is True
+    esq = d["esquema"]
+    assert esq["tabla"] is True and esq["ok"] is True, esq
+    assert esq["aplicadas"] >= 39 and esq["pendientes"] == [] and esq["cambiadas"] == []
+
+
+def test_el_parque_ensena_el_esquema_y_lo_da_por_grave_si_ha_cambiado(cliente, encargado,
+                                                                      monkeypatch):
+    """El panel del encargado es lo que mira una persona cuando «va raro», y «la base no es de la
+    misma versión que el código» explica de golpe media lista de síntomas."""
+    from app import parque
+
+    d = cliente.get("/api/parque", headers=encargado).json()
+    assert d["esquema"]["ok"] is True, d["esquema"]
+    assert not [a for a in d["avisos"] if a["clave"].startswith("esquema")]
+
+    # Y con una cambiada, aviso grave y con su clave estable, que es lo que compara un panel central.
+    monkeypatch.setattr(parque, "esquema", lambda: {
+        "ok": False, "tabla": True, "aplicadas": 40, "pendientes": [],
+        "cambiadas": ["22_pedido_cliente.sql"], "sin_huella": 0})
+    d = cliente.get("/api/parque", headers=encargado).json()
+    grave = [a for a in d["avisos"] if a["clave"] == "esquema_cambiado"]
+    assert grave and grave[0]["gravedad"] == "mal", d["avisos"]
+    assert "22_pedido_cliente.sql" in grave[0]["texto"]
+    assert d["salud"] == "mal"
+
+
 def test_detecta_una_apuntada_que_ya_no_esta_en_el_repositorio(base):
     """Casi siempre significa un fichero renombrado, y entonces el renombrado se va a aplicar otra
     vez con otro nombre. Conviene verlo antes de que pase, no después."""

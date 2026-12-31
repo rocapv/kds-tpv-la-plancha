@@ -22,6 +22,7 @@ from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido
 from . import alertas as alertas_op   # `alertas` a secas choca con una variable de `sala()`
 from . import auditoria, comanda, gestoria, intentos, modificadores, pantallas_kds, parque
 from . import pasarela
+from . import migraciones          # la versión del esquema que enseña /api/salud (mejora 19)
 from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
@@ -34,8 +35,18 @@ router = APIRouter()
 
 @router.get("/api/salud")
 def salud():
+    """El `SELECT 1` de siempre, más la versión del esquema (mejora 19).
+
+    Lo segundo entra aquí porque esto es lo que consulta `actualizar.sh` nada más reiniciar el
+    servicio: si el despliegue ha dejado la base y el código en versiones distintas, se ve en la
+    misma respuesta que ya se estaba mirando y no hay que entrar a preguntarlo por SSH. Sigue siendo
+    barato: una consulta a una tabla de cuarenta filas y la huella de cuarenta ficheros pequeños.
+
+    `ok` no se toca: sigue siendo «la base contesta». Un esquema atrasado no es un servicio caído
+    —el bar cobra igual— y mezclarlo haría que `actualizar.sh` deshiciera despliegues buenos.
+    """
     q1("SELECT 1 AS ok")
-    return {"ok": True, "hora": datetime.now()}
+    return {"ok": True, "hora": datetime.now(), "esquema": migraciones.revision()}
 
 
 

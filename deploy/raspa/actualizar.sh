@@ -199,20 +199,52 @@ servicio_en_marcha() {
 }
 
 # 1 · Dependencias, solo si han cambiado
+#
+# **LOS DOS FICHEROS DE REQUISITOS, no solo uno.** Aquí se instalaba `requirements.txt` a secas y
+# justo después se corre la suite, que necesita las de prueba: `test_gestoria.py` importa `lxml` a
+# pelo, y por eso está declarada en `requirements-dev.txt`. En un venv hermético —que es lo que hay
+# en el bar desde que se arregló eso— `lxml` no aparece por su cuenta, así que esas pruebas fallaban
+# y el paso 2 deshacía el despliegue ENTERO con el código ya traído. Lo que se despliega y lo que se
+# prueba tienen que instalarse a la vez o no hay forma de que el despliegue pase.
 if echo "$CAMBIADOS" | grep -q '^backend/requirements'; then
   echo "· dependencias"
-  backend/.venv/bin/pip install -q -r backend/requirements.txt || deshacer
+  backend/.venv/bin/pip install -q -r backend/requirements.txt \
+                                   -r backend/requirements-dev.txt || deshacer
 fi
 
 # 2 · Pruebas, siempre que se toque el backend. Corren sobre una base efímera, nunca la real.
+#
+# El `pip install` de aquí ya no se calla ni se traga el fallo. Estaba con `>/dev/null 2>&1 || true`,
+# y eso convertía «falta una dependencia de prueba y no se ha podido traer» en «trece pruebas rojas
+# por un `ImportError`» treinta segundos después: el despliegue se deshacía igual, pero el registro
+# del bar no decía por qué. Si esto falla, falta algo de verdad —la suite iba a caer de todas
+# formas— así que vale más pararlo aquí y con el motivo escrito.
 if echo "$CAMBIADOS" | grep -qE '^backend/(app|sql|pruebas)/'; then
   echo "· pruebas"
-  backend/.venv/bin/pip install -q -r backend/requirements-dev.txt >/dev/null 2>&1 || true
+  backend/.venv/bin/pip install -q -r backend/requirements-dev.txt || {
+    echo "✋ no se han podido instalar las dependencias de prueba: la suite no mediría nada" >&2
+    deshacer
+  }
   ( cd backend && .venv/bin/python -m pytest -q ) || deshacer
 fi
 
 # 3 · Ampliaciones del esquema que falten
+#
+# PRIMERO SE MIRA Y SE PARA, y solo después se aplica. `--mirar` sale 1 si alguna migración ya
+# aplicada tiene el fichero cambiado, y entonces este despliegue **no sigue**: deshace y se queda
+# con la versión de antes. Es el motivo entero de guardar huellas.
+#
+# Antes esto era un `migrar.sh` a secas. El aplicador avisaba de las cambiadas por la salida
+# estándar y devolvía 0, así que el `|| deshacer` no saltaba nunca y el aviso se quedaba en una
+# línea del journal que no lee nadie, con el despliegue ya dentro y el bar sirviendo. Avisar sin
+# parar, en la máquina que lleva los pedidos del día, es casi lo mismo que no avisar.
+#
+# El orden importa: se mira ANTES de aplicar, no después. Si se dejara que aplicase y luego
+# devolviera error, `deshacer` volvería al código viejo con la base ya migrada, que es el único
+# estado peor que no desplegar.
 if echo "$CAMBIADOS" | grep -q '^backend/sql/'; then
+  echo "· esquema (primero se mira)"
+  bash deploy/raspa/migrar.sh --mirar || deshacer
   echo "· esquema"
   bash deploy/raspa/migrar.sh || deshacer
 fi

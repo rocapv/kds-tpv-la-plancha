@@ -409,6 +409,18 @@ y sobre base ya migrada. Lo que queda:
   `esquema_version` con cien filas convendría poder decir «el esquema está en la versión N», y con un
   número repetido eso no se puede decir sin elegir una convención. Hoy la respuesta honesta es «estos
   son los ficheros aplicados», que es lo que da el aplicador.
+- **Las huellas de las que ya estaban puestas se SELLAN, y eso no verifica el pasado.** Las
+  veintiséis filas que vienen de la tabla vieja entraban con `huella = NULL` —«aplicada antes de que
+  hubiera huellas»— y así se quedaban: **no se podían verificar nunca**, o sea que toda la serie
+  01…27, la que el bar ya tiene puesta, se podía editar eternamente sin que saltara nada. Justo las
+  más antiguas, que son las que más tiempo han tenido para que alguien las toque, y no es teórico:
+  `22_pedido_cliente.sql` se editó el 31/12. Desde ese día la primera pasada que aplica las sella con
+  el contenido de ese momento. Lo que hay que tener claro, y por eso está escrito aquí y en el
+  módulo: **el sello marca un punto de partida, no comprueba el pasado**. Si una de esas ya se había
+  editado entre el día que se aplicó y el del sello, el sello da esa diferencia por buena; esa
+  información se perdió cuando se editó sin huella y no hay forma honesta de recuperarla. Lo que sí
+  queda cerrado es de ahí en adelante, que es el motivo entero de la mejora. Las filas selladas lo
+  dicen en su columna `notas`, así que una sellada no se confunde con una aplicada por el aplicador.
 
 **`main.py` troceado (mejora 20).** De 4.074 líneas a 219, con las 184 rutas idénticas. Lo que queda:
 

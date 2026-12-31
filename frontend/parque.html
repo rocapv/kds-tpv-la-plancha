@@ -126,7 +126,18 @@ async function cargar() {
       <td class="num">${x.libre_pct} %</td></tr>`).join('') +
     `<tr><td>Base de datos</td><td colspan="3" class="num">${d.bd.ok
       ? pill('ok', `contesta en ${d.bd.ms} ms`) + ` <span class="tenue">${esc(d.bd.version || '')}</span>`
-      : pill('mal', 'no contesta')}</td></tr>`;
+      : pill('mal', 'no contesta')}</td></tr>` +
+    // La versión del esquema (mejora 19). Va en la misma caja que la base porque es lo mismo que
+    // se pregunta cuando algo no cuadra: «¿esta base es la que espera este código?». Se enseña
+    // SIEMPRE, también cuando está al día: un indicador que solo aparece cuando hay problema no
+    // deja saber si se está mirando.
+    `<tr><td>Esquema</td><td colspan="3" class="num">${!d.esquema.tabla
+      ? pill('mal', 'sin tabla de versión')
+      : d.esquema.cambiadas.length
+        ? pill('mal', `${d.esquema.cambiadas.length} migraciones cambiadas desde que se aplicaron`)
+        : d.esquema.pendientes.length
+          ? pill('aviso', `faltan ${d.esquema.pendientes.length} por aplicar`)
+          : pill('ok', `${d.esquema.aplicadas} aplicadas`)}</td></tr>`;
 }
 
 // Esta pantalla se mira de tarde en tarde y se deja abierta en un rincón: medio minuto entre

@@ -27,6 +27,12 @@ MARIADB=("${KDS_MARIADB[@]}" "$BD")
 #
 # La tabla vieja `migraciones` NO se borra: sus filas se importan a `esquema_version` y se deja
 # estar, porque es el único registro de cuándo se aplicó cada cosa en el local que está en marcha.
+# Esas filas entran sin huella y se SELLAN con el contenido de hoy en la primera pasada que aplique;
+# lo que eso significa (y lo que no) está en `app/migraciones.py`, en `sellar_las_de_antes`.
+#
+# CÓDIGO DE SALIDA, que es lo que mira quien llama: **distinto de 0 si alguna migración ya aplicada
+# tiene el fichero cambiado**, se esté mirando (`--mirar`) o aplicando. `actualizar.sh` hace
+# `migrar.sh || deshacer`, así que esto es lo que para un despliegue con el esquema descuadrado.
 VENV="${KDS_VENV:-$DIR/backend/.venv}"
 PY_BIN="$VENV/bin/python"
 [ -x "$PY_BIN" ] || PY_BIN="python3"

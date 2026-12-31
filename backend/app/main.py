@@ -20,7 +20,8 @@ from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
 from . import alertas as alertas_op   # `alertas` a secas choca con una variable de `sala()`
-from . import auditoria, comanda, gestoria, intentos, modificadores, pantallas_kds, parque
+from . import auditoria, comanda, gestoria, intentos, migraciones, modificadores, pantallas_kds
+from . import parque
 from . import pasarela
 from . import nucleo, rutas_caja, rutas_catalogo, rutas_cliente, rutas_cocina
 from . import rutas_gestion, rutas_pedidos, rutas_sala, rutas_seguridad
@@ -108,6 +109,22 @@ async def parar_simulacion():
 @app.on_event("startup")
 async def arrancar_vigilante_reservas():
     app.state.tarea_reservas = asyncio.create_task(_vigilar_reservas())
+
+
+@app.on_event("startup")
+async def comprobar_esquema():
+    """La comprobación al arrancar de la mejora 19: ¿la base es de la misma versión que este código?
+
+    Va aquí y no dentro del aplicador porque es la pregunta que hay que hacerse al levantar el
+    servicio, no al migrar. Deja una línea en el journal y **no tumba el arranque**: el porqué está
+    en `migraciones.avisar_al_arrancar`. Si la base no contesta, tampoco impide arrancar: de eso ya
+    avisa `/api/salud` y el servicio tiene que poder levantarse para poder decirlo.
+    """
+    try:
+        app.state.esquema = migraciones.avisar_al_arrancar()
+    except Exception as e:                       # noqa: BLE001 — informar nunca puede tumbar esto
+        app.state.esquema = {"ok": False, "tabla": False, "error": str(e)[:200]}
+        print(f"⚠ esquema: no se ha podido comprobar al arrancar ({e})")
 
 
 @app.on_event("shutdown")

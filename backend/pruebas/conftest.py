@@ -36,12 +36,35 @@ def mariadb(*args, entrada=None):
                           input=entrada, capture_output=True, text=True, check=True)
 
 
+def _apuntar_el_esquema():
+    """Apunta en `esquema_version` lo que se acaba de aplicar a mano, con su huella.
+
+    Aquí los ficheros se aplican uno a uno con el cliente, sin pasar por `app/migraciones.py`, y eso
+    está bien —la base de pruebas se levanta de cero, no se migra— pero deja la tabla de versiones
+    VACÍA. Desde la mejora 19 eso ya no es un detalle interno: el arranque, `/api/salud` y
+    `/api/parque` miran esa tabla, así que una base de pruebas sin apuntar diría «faltan 40
+    migraciones por aplicar» teniendo el esquema entero puesto. Una base de pruebas que miente sobre
+    su propio estado hace inútil cualquier prueba de lo que la lee.
+
+    La huella se calcula con la función del aplicador, no con otra copia del mismo SHA-256: si un día
+    cambia cómo se calcula, esto cambia con ella y no se queda mintiendo por su cuenta.
+    """
+    from app import migraciones as mig
+
+    filas = [f"({mig.comilla(f.name)}, {mig.comilla(mig.huella_de(f))}, "
+             f"'apuntada por la fixture de pruebas: el esquema se levanta de cero')"
+             for f in mig.ficheros(RAIZ) if f.name not in mig.A_MANO]
+    mariadb(BD_PRUEBAS, "-e", "INSERT IGNORE INTO esquema_version (fichero, huella, notas) "
+                              "VALUES " + ", ".join(filas))
+
+
 @pytest.fixture(scope="session", autouse=True)
 def base_de_pruebas():
     mariadb("-e", f"DROP DATABASE IF EXISTS `{BD_PRUEBAS}`; "
                   f"CREATE DATABASE `{BD_PRUEBAS}` CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci")
     for guion in sorted((RAIZ / "sql").glob("*.sql")):
         mariadb(BD_PRUEBAS, entrada=guion.read_text(encoding="utf-8"))
+    _apuntar_el_esquema()
     os.environ["KDS_DB_NAME"] = BD_PRUEBAS
     os.environ["KDS_DB_SOCKET"] = SOCKET
     # el usuario del sistema entra por socket; en un servidor con root sería el usuario 'kds'
