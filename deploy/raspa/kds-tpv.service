@@ -20,17 +20,23 @@ WorkingDirectory=@RAIZ@/backend
 Environment=KDS_DB_USER=@DB_USER@
 Environment=KDS_DB_SOCKET=@DB_SOCKET@
 Environment=KDS_DB_NAME=@DB_NAME@
-# ABIERTO A INTERNET por decisión expresa de RocaPV (22/09/2026): home.pr1.es sirve el TPV
-# a cualquiera que llegue. Hasta entonces el sistema era «solo LAN» en dos capas; esta es la capa
-# que se retira a conciencia, así que queda escrito aquí y NO sale de una variable: una decisión
-# de seguridad no se toma sola al regenerar una unidad en otra máquina.
+# SOLO RED LOCAL otra vez, por decisión expresa de RocaPV (31/12/2026). Del 22/09/2026 al
+# 31/12/2026 esto estuvo en `0.0.0.0/0,::/0`, o sea el TPV abierto a internet por `home.pr1.es`.
+# Ahora sale solo por `servipass.pr1.es` y solo desde dentro de casa. Queda escrito aquí y NO sale
+# de una variable, igual que cuando se abrió: una decisión de seguridad no se toma sola al
+# regenerar una unidad en otra máquina, ni en un sentido ni en el otro.
 #
-# Ojo al detalle que lo hacía fallar: uvicorn trae `--proxy-headers` ACTIVADO por defecto y,
-# como Apache es un proxy de confianza (127.0.0.1), sustituye la IP del cliente por la de
-# X-Forwarded-For. Es decir, la aplicación SÍ ve la IP real del navegante —bien para el
-# registro— y por eso, con la lista de antes, contestaba «solo atiende a la red local» a todo
-# el que venía de fuera. Para volver a cerrarlo: poner 127.0.0.0/8,192.168.1.0/24 aquí.
-Environment=KDS_REDES=0.0.0.0/0,::/0
+# Son TRES capas y esta es la tercera; las tres hay que tocarlas a conciencia para reabrir:
+#   1 · el nombre: `servipass.pr1.es` apunta en OVH a 192.168.1.100, así que desde fuera ni enruta;
+#   2 · Apache: `Require ip 192.168.1.0/24` en el vhost, que es quien contesta 403;
+#   3 · esto, la guarda de la propia aplicación.
+#
+# Y el detalle que hace que esta capa funcione de verdad: uvicorn trae `--proxy-headers` ACTIVADO
+# por defecto y, como Apache es un proxy de confianza (127.0.0.1), sustituye la IP del cliente por
+# la de X-Forwarded-For. O sea que la aplicación SÍ ve la IP real del navegante y esta lista
+# filtra por ella. Si algún día `--proxy-headers` se apagara, todo llegaría como 127.0.0.1 y esta
+# capa dejaría de filtrar nada sin dar un solo error. Para reabrir: `0.0.0.0/0,::/0`.
+Environment=KDS_REDES=127.0.0.0/8,192.168.1.0/24
 ExecStart=@VENV@/bin/uvicorn app.main:app --host 127.0.0.1 --port @PUERTO_API@
 Restart=always
 RestartSec=3

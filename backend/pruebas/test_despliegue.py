@@ -34,7 +34,13 @@ PLANTILLAS = ["kds-tpv.service", "kds-tpv-http.service", "kds-mariadb.service",
               "raspa/kds-actualiza.timer"]
 
 # Guiones que ya no pueden tener rutas propias: todo lo suyo sale de entorno.sh.
-GUIONES = ["instalar.sh", "certificado.sh", "raspa/publicar.sh", "raspa/migrar.sh"]
+GUIONES = ["instalar.sh", "certificado.sh", "raspa/publicar.sh", "raspa/migrar.sh",
+           # `desplegar.sh` entra el 31/12/2026, y entra porque faltaba: llevaba los nombres de
+           # las unidades y el puerto de la comprobación de salud escritos a mano, y esta lista
+           # es justo lo que lo habría cantado. El primer despliegue real en Raspa habría fallado
+           # en el paso 5 de 5 —con el servicio ya actualizado— porque allí esas unidades de
+           # usuario no existen y en el 8443 no escucha nadie.
+           "desplegar.sh"]
 
 
 def _bash(guion, *args, entorno=None, espera_fallo=False):
