@@ -23,6 +23,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# El testigo del flujo, con lo mínimo. Hoy no se usa para nada —solo se descarga el código— pero sin
+# declararlo hereda lo que diga la configuración del repositorio, que puede ser permiso de escritura.
+# Declararlo aquí es lo que hace que un cambio en esa configuración no amplíe lo que puede hacer esto.
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest

@@ -37,19 +37,40 @@ def _bash(guion, *args, entorno=None, cwd=None):
 
 
 @pytest.fixture
-def gh_de_mentira(tmp_path):
-    """Un `gh` que contesta lo que le digamos, el primero del PATH.
+def mandos_de_mentira(tmp_path):
+    """`gh` y `curl` de mentira, los primeros del PATH, cada uno con su respuesta.
 
-    Así se prueban las cuatro respuestas de `ci_estado.sh` sin red y sin repositorio.
+    Hacen falta los dos porque `ci_estado.sh` tiene DOS caminos y hay que probar los dos con los
+    mismos casos: el de `gh` y el de la API con `curl`. Y no es un detalle de cobertura —el camino
+    de la API tenía un fallo grave que el de `gh` no tenía, y en la Pecera `gh` ni siquiera está
+    instalado, así que la API no es el respaldo: es EL camino—.
+
+    Para forzar el camino de la API, el `gh` de mentira contesta vacío y con error, que es
+    exactamente como se comporta cuando no hay sesión: el guion sigue al siguiente camino.
     """
-    def poner(salida: str, codigo: int = 0):
-        falso = tmp_path / "gh"
-        falso.write_text("#!/usr/bin/env bash\n"
-                         f"cat <<'FIN'\n{salida}\nFIN\n"
-                         f"exit {codigo}\n", encoding="utf-8")
-        falso.chmod(0o755)
-        return {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    def poner(gh: str | None = None, curl: str | None = None):
+        for nombre, salida in (("gh", gh), ("curl", curl)):
+            falso = tmp_path / nombre
+            if salida is None:
+                falso.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+            else:
+                falso.write_text("#!/usr/bin/env bash\n"
+                                 f"cat <<'FIN'\n{salida}\nFIN\n", encoding="utf-8")
+            falso.chmod(0o755)
+        return {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+                "KDS_CI_REPO": "rocapv/kds_tpv", "KDS_CI_TOKEN": "de-mentira"}
     return poner
+
+
+def _respuesta_gh(estado: str, conclusion: str | None) -> str:
+    c = "null" if conclusion is None else f'"{conclusion}"'
+    return f'[{{"status":"{estado}","conclusion":{c}}}]'
+
+
+def _respuesta_api(estado: str, conclusion: str | None) -> str:
+    c = "null" if conclusion is None else f'"{conclusion}"'
+    return ('{"total_count": 1, "check_runs": [{"name": "pytest", '
+            f'"status": "{estado}", "conclusion": {c}}}]}}')
 
 
 # ─────────────── El flujo ───────────────
@@ -89,44 +110,76 @@ def test_el_flujo_acota_los_permisos_de_la_base():
 
 
 # ─────────────── La puerta: ci_estado.sh ───────────────
+# Los mismos casos para las dos ramas. `cancelled` y `timed_out` están aquí por un fallo real: la
+# rama de la API los daba por **éxito**, porque buscaba `"failure"` y, al no encontrarlo, aprobaba
+# cualquier ejecución completada. Una ejecución cancelada a mano abría la puerta del despliegue.
+CASOS = [
+    ("completed", "success",         "exito"),
+    ("completed", "failure",         "fallo"),
+    ("completed", "cancelled",       "fallo"),
+    ("completed", "timed_out",       "fallo"),
+    ("completed", "action_required", "fallo"),
+    ("completed", "neutral",         "fallo"),
+    ("in_progress", None,            "en_marcha"),
+    ("queued", None,                 "en_marcha"),
+]
+
+
 @falta_deploy
 @falta_bash
-@pytest.mark.parametrize("respuesta, espera", [
-    ('[{"status":"completed","conclusion":"success"}]', "exito"),
-    ('[{"status":"completed","conclusion":"failure"}]', "fallo"),
-    ('[{"status":"in_progress","conclusion":null}]', "en_marcha"),
-    ('[]', None),          # sin ejecuciones: cae a los otros caminos
-])
-def test_ci_estado_lee_lo_que_dice_gh(gh_de_mentira, respuesta, espera):
-    entorno = gh_de_mentira(respuesta)
+@pytest.mark.parametrize("rama", ["gh", "api"])
+@pytest.mark.parametrize("estado, conclusion, espera", CASOS)
+def test_ci_estado_lee_igual_por_los_dos_caminos(mandos_de_mentira, rama, estado, conclusion,
+                                                 espera):
+    """**Solo `success` es éxito.** Cualquier otra conclusión es fallo, y lo que no ha terminado
+    está en marcha. Las dos ramas tienen que decir lo mismo ante lo mismo: si no, el resultado del
+    despliegue depende de si la máquina tiene `gh` instalado, que es lo que pasaba."""
+    if rama == "gh":
+        entorno = mandos_de_mentira(gh=_respuesta_gh(estado, conclusion))
+    else:
+        entorno = mandos_de_mentira(gh=None, curl=_respuesta_api(estado, conclusion))
     r = _bash(DEPLOY / "ci_estado.sh", "abc123", entorno=entorno)
     assert r.returncode == 0, r.stderr
-    if espera:
-        assert r.stdout.strip() == espera
-    else:
+    assert r.stdout.strip() == espera, f"rama {rama}, {estado}/{conclusion}: {r.stdout!r}"
+
+
+@falta_deploy
+@falta_bash
+def test_sin_ejecuciones_no_es_exito(mandos_de_mentira):
+    """Un commit del que la integración continua no sabe nada no es un commit aprobado."""
+    for entorno in (mandos_de_mentira(gh="[]"),
+                    mandos_de_mentira(gh=None, curl='{"total_count": 0, "check_runs": []}')):
+        r = _bash(DEPLOY / "ci_estado.sh", "abc123", entorno=entorno)
         assert r.stdout.strip() == "desconocido"
 
 
 @falta_deploy
 @falta_bash
-def test_sin_saber_nada_dice_desconocido_y_no_exito(gh_de_mentira):
+def test_sin_saber_nada_dice_desconocido_y_no_exito(mandos_de_mentira):
     """Lo más importante de este guion: **ante la duda no dice que todo va bien.**"""
-    entorno = gh_de_mentira("", codigo=1)
+    entorno = mandos_de_mentira(gh=None)
     r = _bash(DEPLOY / "ci_estado.sh", "commitquenoexiste", entorno=entorno)
     assert r.stdout.strip() == "desconocido"
 
 
 @falta_deploy
 @falta_bash
-def test_el_fichero_local_vale_para_un_local_sin_internet(gh_de_mentira, tmp_path):
-    """Un bar sin internet no puede preguntarle a GitHub, pero sí puede saber que las pruebas de
-    ESTE commit pasaron en esta máquina hace un rato."""
-    entorno = gh_de_mentira("[]")
+def test_el_fichero_local_vale_para_un_local_sin_internet(mandos_de_mentira, tmp_path):
+    """Un bar sin internet no puede preguntarle a GitHub, pero sí puede saber qué pasó aquí.
+
+    Y lo que pasó aquí **no vale como éxito de integración continua**: se devuelve como `local`, un
+    estado propio, y la puerta no se abre con él. Un fallo local sí cuenta como fallo, porque un
+    fallo es un fallo venga de donde venga.
+    """
+    entorno = mandos_de_mentira(gh="[]")
     marca = DEPLOY / ".ultima_ejecucion"
     previo = marca.read_text(encoding="utf-8") if marca.exists() else None
     try:
         marca.write_text("abc123 exito 2026-12-31T16:00:00\n", encoding="utf-8")
-        assert _bash(DEPLOY / "ci_estado.sh", "abc123", entorno=entorno).stdout.strip() == "exito"
+        # «local», NO «exito»: las pruebas pasaron en esta máquina y de integración continua no se
+        # sabe nada. Si esto dijera «exito», el segundo despliegue del mismo commit se aprobaría a
+        # sí mismo con la fuerza de una ejecución local.
+        assert _bash(DEPLOY / "ci_estado.sh", "abc123", entorno=entorno).stdout.strip() == "local"
         marca.write_text("abc123 fallo 2026-12-31T16:00:00\n", encoding="utf-8")
         assert _bash(DEPLOY / "ci_estado.sh", "abc123", entorno=entorno).stdout.strip() == "fallo"
         # Y la marca de OTRO commit no vale: es justo el fallo que haría inútil todo esto.
@@ -147,7 +200,7 @@ def test_el_fichero_local_vale_para_un_local_sin_internet(gh_de_mentira, tmp_pat
     ('[{"status":"in_progress","conclusion":null}]', "todavía se están ejecutando"),
     ('[]', "no se ha podido saber"),
 ])
-def test_desplegar_se_niega_si_la_ultima_ejecucion_no_fue_bien(gh_de_mentira, respuesta,
+def test_desplegar_se_niega_si_la_ultima_ejecucion_no_fue_bien(mandos_de_mentira, respuesta,
                                                                en_la_salida):
     """Lo que pedía el encargo. Y se comprueba que **se niega antes de tocar nada**: la copia de
     seguridad es el paso siguiente, así que si el guion llegara a hacerla ya habría pasado la
@@ -157,7 +210,7 @@ def test_desplegar_se_niega_si_la_ultima_ejecucion_no_fue_bien(gh_de_mentira, re
     # `ci_estado.sh` no tendría commit que consultar y contestaría «desconocido» antes de llegar a
     # preguntarle a nadie, que es lo que hace de verdad —y está bien que lo haga— pero no es el
     # camino que esta prueba quiere medir.
-    entorno = {**gh_de_mentira(respuesta), "KDS_CI_COMMIT": "abc123"}
+    entorno = {**mandos_de_mentira(gh=respuesta), "KDS_CI_COMMIT": "abc123"}
     marca = DEPLOY / ".ultima_ejecucion"
     previo = marca.read_text(encoding="utf-8") if marca.exists() else None
     try:
@@ -175,10 +228,10 @@ def test_desplegar_se_niega_si_la_ultima_ejecucion_no_fue_bien(gh_de_mentira, re
 
 @falta_deploy
 @falta_bash
-def test_la_puerta_se_puede_saltar_a_proposito_y_lo_dice(gh_de_mentira):
+def test_la_puerta_se_puede_saltar_a_proposito_y_lo_dice(mandos_de_mentira):
     """`KDS_SIN_CI=1` para un local sin internet. Lo que no puede es saltarse por descuido ni en
     silencio: lo dice por pantalla, y el que lo pone asume la comprobación."""
-    entorno = {**gh_de_mentira("[]"), "KDS_SIN_CI": "1"}
+    entorno = {**mandos_de_mentira(gh="[]"), "KDS_SIN_CI": "1"}
     r = _bash(DEPLOY / "desplegar.sh", entorno=entorno)
     assert "KDS_SIN_CI=1" in r.stdout
     # Pasa la puerta y sigue con el despliegue de verdad; aquí no nos interesa cómo acabe —no hay
@@ -195,14 +248,14 @@ def test_la_marca_no_entra_en_el_repositorio():
 
 @falta_deploy
 @falta_bash
-def test_sin_repositorio_no_se_despliega_y_se_dice_como_arreglarlo(gh_de_mentira):
+def test_sin_repositorio_no_se_despliega_y_se_dice_como_arreglarlo(mandos_de_mentira):
     """Un despliegue desde un paquete sin `.git` no tiene commit que consultar.
 
     La respuesta correcta es negarse —no se puede saber, no se despliega— pero **diciendo cómo se
     arregla**, porque si no el mensaje es «no se ha podido saber» y quien lo lee no tiene por dónde
     empezar. Para eso está `KDS_CI_COMMIT`.
     """
-    entorno = gh_de_mentira('[{"status":"completed","conclusion":"success"}]')
+    entorno = mandos_de_mentira(gh='[{"status":"completed","conclusion":"success"}]')
     marca = DEPLOY / ".ultima_ejecucion"
     previo = marca.read_text(encoding="utf-8") if marca.exists() else None
     try:
@@ -214,3 +267,35 @@ def test_sin_repositorio_no_se_despliega_y_se_dice_como_arreglarlo(gh_de_mentira
     finally:
         if previo is not None:
             marca.write_text(previo, encoding="utf-8")
+
+
+@falta_deploy
+@falta_bash
+def test_el_despliegue_no_se_aprueba_a_si_mismo(mandos_de_mentira):
+    """El segundo despliegue del mismo commit no puede pasar la puerta con la marca que dejó el
+    primero: sería el despliegue aprobándose a sí mismo, que es «el verde que nadie más podía
+    reproducir» con otro nombre."""
+    entorno = {**mandos_de_mentira(gh="[]"), "KDS_CI_COMMIT": "abc123"}
+    marca = DEPLOY / ".ultima_ejecucion"
+    previo = marca.read_text(encoding="utf-8") if marca.exists() else None
+    try:
+        marca.write_text("abc123 exito 2026-12-31T16:00:00\n", encoding="utf-8")
+        r = _bash(DEPLOY / "desplegar.sh", entorno=entorno)
+        assert r.returncode == 1, r.stdout
+        assert "DESPLIEGUE ABORTADO" in r.stdout
+        assert "aprobándose a sí mismo" in r.stdout
+        assert "Copia de seguridad previa" not in r.stdout
+    finally:
+        if previo is None:
+            marca.unlink(missing_ok=True)
+        else:
+            marca.write_text(previo, encoding="utf-8")
+
+
+@falta_deploy
+def test_el_flujo_declara_sus_permisos():
+    """Sin declararlos, el testigo hereda lo que diga la configuración del repositorio, que puede
+    ser permiso de escritura. Hoy no se usa para nada, y por eso mismo sobra cualquier permiso."""
+    import yaml
+    d = yaml.safe_load(FLUJO.read_text(encoding="utf-8"))
+    assert d.get("permissions") == {"contents": "read"}

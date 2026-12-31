@@ -25,6 +25,12 @@ else
   CI="$(bash "$DIR/deploy/ci_estado.sh")"
   case "$CI" in
     exito) echo "· las pruebas de este commit pasaron en integración continua" ;;
+    local)
+      echo "✋ DESPLIEGUE ABORTADO: de integración continua no se sabe nada de este commit."
+      echo "   Lo único que hay es que las pruebas pasaron EN ESTA MÁQUINA en un despliegue"
+      echo "   anterior, y eso no cuenta: sería el despliegue aprobándose a sí mismo."
+      echo "   Configura KDS_CI_REPO, o despliega con KDS_SIN_CI=1 asumiendo la comprobación."
+      exit 1 ;;
     fallo)
       echo "✋ DESPLIEGUE ABORTADO: las pruebas de este commit FALLARON en integración continua."
       echo "   El servicio sigue con la versión anterior. Arregla y vuelve a subir."

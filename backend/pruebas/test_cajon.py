@@ -348,13 +348,17 @@ def test_el_cajon_del_cobro_por_partes_no_retiene_la_transaccion(cliente, camare
 
 
 # ─────────────── El arreglo 2: el cajón tampoco sobre el bucle de eventos ───────────────
+# Los SEIS que eran `async def` y llamaban al cajón en línea, más el botón manual, que nunca estuvo
+# roto —es `def`, así que FastAPI ya lo corría en su propio hilo— y está aquí para que siga así: el
+# día que alguien lo pase a `async def` «por consistencia», esta prueba lo caza.
 @pytest.mark.parametrize("como", [
     ("cobro en efectivo", "cobrar"),
     ("cobro por partes", "pagos"),
+    ("cobro por comensal", "comensal"),
     ("apertura de caja", "apertura"),
     ("movimiento de caja", "movimiento"),
     ("cierre Z", "cierre"),
-    ("botón manual", "manual"),
+    ("botón manual (nunca estuvo roto: es síncrono)", "manual"),
 ])
 def test_el_cajon_no_se_abre_sobre_el_bucle_de_eventos(cliente, camarero, encargado, ajustes,
                                                       caja_prestada, monkeypatch, como):
@@ -367,9 +371,11 @@ def test_el_cajon_no_se_abre_sobre_el_bucle_de_eventos(cliente, camarero, encarg
     apuntando a una máquina que traga paquetes sin contestar, cada cobro paraba el servicio entero
     —el KDS, los demás camareros, el monitor de la barra— tres segundos.
 
-    Se comprueban los SEIS caminos, y como en la prueba de la impresión no se miran nombres de
-    hilo, sino la única propiedad que importa: en el hilo donde se abre el socket no puede haber un
-    bucle de eventos corriendo.
+    Se comprueban los seis caminos que estaban rotos —los seis `async def`, con el cobro por
+    comensal incluido, que es el que faltaba en la primera versión de esta prueba— más el botón
+    manual, que nunca lo estuvo. Y como en la prueba de la impresión no se miran nombres de hilo,
+    sino la única propiedad que importa: en el hilo donde se abre el socket no puede haber un bucle
+    de eventos corriendo.
     """
     import asyncio
 
@@ -389,6 +395,20 @@ def test_el_cajon_no_se_abre_sobre_el_bucle_de_eventos(cliente, camarero, encarg
 
     if cual == "manual":
         cliente.post("/api/caja/cajon", headers=camarero, json={"motivo": "dar cambio"})
+    elif cual == "comensal":
+        # El cobro por comensal necesita que la mesa tenga comensales dados de alta y las líneas
+        # repartidas; si este montaje falla, la prueba no vale, así que se comprueba.
+        pid = _pedido_listo(cliente, camarero, cantidad=2)
+        r = cliente.post(f"/api/pedidos/{pid}/grupo", headers=camarero, json={"nombre": "Ana"})
+        assert r.status_code in (200, 201), r.text
+        cid = r.json()["id"]
+        linea = cliente.get(f"/api/pedidos/{pid}", headers=camarero).json()["lineas"][0]
+        assert cliente.patch(f"/api/lineas/{linea['id']}/comensal", headers=camarero,
+                            json={"comensal_id": cid}).status_code == 200
+        r = cliente.post(f"/api/pedidos/{pid}/grupo/{cid}/cobrar", headers=camarero,
+                         json={"metodo": "efectivo", "entregado_cent": 5000})
+        assert r.status_code in (200, 201), r.text
+        cliente.post(f"/api/pedidos/{pid}/anular", headers=camarero)
     elif cual in ("cobrar", "pagos"):
         pid = _pedido_listo(cliente, camarero, cantidad=2)
         if cual == "cobrar":
