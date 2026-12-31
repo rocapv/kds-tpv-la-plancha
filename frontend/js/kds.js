@@ -115,6 +115,18 @@ function firmaLinea(l) {
           (l.modificadores || []).map(m => m.nombre).join('|')].join('');
 }
 
+function pintarOperativas(lista) {
+  const franja = $('#operativas');
+  if (!franja) return;
+  franja.hidden = !lista.length;
+  // Lo de cocina primero: en el pase, «la 4 lleva 18 minutos en plancha» es accionable ahora
+  // mismo, y «la 4 lleva dos horas abierta» es para quien cobra. Las dos se ven, en ese orden.
+  const orden = { comanda_retrasada: 0, anulaciones: 1, mesa_eterna: 2 };
+  franja.innerHTML = [...lista]
+    .sort((a, b) => (orden[a.tipo] ?? 9) - (orden[b.tipo] ?? 9))
+    .map(a => `<span class="aviso-op ${esc(a.tipo)}">${esc(a.texto)}</span>`).join('');
+}
+
 function htmlLinea(l) {
   // Lo elegido se pinta como la nota y con el mismo aviso: para la plancha, «sin cebolla» y
   // «sin gluten» son la misma clase de instrucción, y las dos tienen que saltar a la vista.
@@ -295,6 +307,11 @@ async function cargar() {
     if (esperada !== art) cont.insertBefore(art, esperada);
     anterior = art;
   });
+
+  // Alertas operativas (mejora 9), las MISMAS que ve la sala y con los mismos números. En el pase
+  // se pintan como una franja arriba y no como tarjetas: aquí dentro, cualquier cosa con forma de
+  // comanda se lee como una comanda, y esto no lo es.
+  pintarOperativas(datos.operativas || []);
 
   // La pantalla enseña las más viejas (se cocina por orden de llegada). Si la cocina va con
   // retraso hay más esperando, y callarlo sería mentir sobre el trabajo que queda.

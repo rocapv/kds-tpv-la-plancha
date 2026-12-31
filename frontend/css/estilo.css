@@ -393,6 +393,17 @@ body.recogida { display: flex; flex-direction: column; overflow: hidden; height:
 .aviso-sala.sin_nota { border-left-color: var(--mal); background: var(--mal-suave); }
 .aviso-sala.pase     { border-left-color: var(--aviso); background: var(--aviso-suave); }
 .aviso-sala.cuenta   { border-left-color: var(--acento); background: var(--acento-suave); }
+/* Alertas operativas (mejora 9). En la sala reutilizan la caja de aviso de arriba; en el pase
+   van en una franja, porque dentro del KDS cualquier cosa con forma de tarjeta se lee como una
+   comanda. La franja ocupa poco y no empuja las comandas fuera de la pantalla. */
+.aviso-sala.comanda_retrasada { border-left-color: var(--aviso); background: var(--aviso-suave); }
+.aviso-sala.mesa_eterna       { border-left-color: var(--info); background: var(--panel2); }
+.aviso-sala.anulaciones       { border-left-color: var(--mal); background: var(--mal-suave); }
+.franja-avisos { display: flex; flex-wrap: wrap; gap: .4rem; padding: .45rem .7rem; background: var(--panel2); border-bottom: 1px solid var(--borde); }
+.franja-avisos .aviso-op { padding: .25rem .6rem; border-radius: var(--r-sm); font-size: .85rem; font-weight: 600; border-left: 4px solid var(--borde-fuerte); background: var(--panel); }
+.franja-avisos .comanda_retrasada { border-left-color: var(--aviso); background: var(--aviso-suave); }
+.franja-avisos .mesa_eterna       { border-left-color: var(--info); }
+.franja-avisos .anulaciones       { border-left-color: var(--mal); background: var(--mal-suave); }
 .mesa-sala { position: relative; display: flex; flex-direction: column; gap: .15rem; padding: .7rem; min-height: 90px; border-radius: var(--r); background: var(--panel); border: 1px solid var(--borde); border-top: 4px solid var(--borde-fuerte); }
 .mesa-sala b { font-size: 1.15rem; }
 .mesa-sala small { color: var(--tenue); font-size: .8rem; }

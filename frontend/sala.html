@@ -32,6 +32,16 @@
     <div id="avisos"></div>
   </section>
 
+  <!-- Alertas operativas (mejora 9). Aparte de «Quién está esperando» a propósito: aquello mira
+       el reloj del cliente en la sala y esto la cocina y la caja. Las mismas, y con los mismos
+       números, se ven en el pase. -->
+  <section class="caja avisos" id="operativas-caja" hidden>
+    <h3>Lo que hay que mirar ahora</h3>
+    <p class="tenue">Comandas que llevan demasiado en el fuego, mesas que no se cierran y
+      anulaciones de más en el turno. Los umbrales se cambian en Ajustes.</p>
+    <div id="operativas"></div>
+  </section>
+
   <section id="zonas"></section>
 </main>
 
@@ -57,7 +67,7 @@ async function cargar() {
     ['Comensales', s.comensales || '—'],
     ['Por mesa', s.por_mesa ?? '—'],
     ['Para llevar', s.para_llevar],
-    ['Avisos', s.alertas.length],
+    ['Avisos', s.alertas.length + (s.operativas || []).length],
   ].map(([k, v]) => `<div class="kpi"><span class="tenue">${k}</span><b>${v}</b></div>`).join('');
 
   $('#avisos').innerHTML = s.alertas.map(a => `
@@ -67,6 +77,16 @@ async function cargar() {
     </div>`).join('') ||
     `<p class="tenue">Nadie lleva esperando más de la cuenta (avisos a los ${s.umbrales.nota},
      ${s.umbrales.pase} y ${s.umbrales.cuenta} min). Ajustables en Ajustes.</p>`;
+
+  // Las operativas: la sección se esconde cuando no hay ninguna, porque una caja vacía fija en
+  // pantalla deja de mirarse y, el día que tenga algo dentro, tampoco se mira.
+  const ops = s.operativas || [];
+  $('#operativas-caja').hidden = !ops.length;
+  $('#operativas').innerHTML = ops.map(a => `
+    <div class="aviso-sala ${esc(a.tipo)}">
+      <b>${esc(a.texto)}</b>
+      ${a.importe_cent ? `<span class="tenue">${euro(a.importe_cent)}</span>` : ''}
+    </div>`).join('');
 
   const zonas = {};
   s.mesas.forEach(m => (zonas[m.zona] ??= []).push(m));

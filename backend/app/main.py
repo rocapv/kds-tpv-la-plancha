@@ -19,7 +19,9 @@ from .red import es_de_la_lan
 from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel,
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
-from . import auditoria, comanda, gestoria, intentos, modificadores, parque, pasarela
+from . import alertas as alertas_op   # `alertas` a secas choca con una variable de `sala()`
+from . import auditoria, comanda, gestoria, intentos, modificadores, parque
+from . import pasarela
 from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
@@ -748,7 +750,11 @@ def kds(estacion: str | None = None, pantalla: str | None = None, limite: int = 
                 "desde": f["enviada_en"], "lineas": []})
             c["desde"] = min(c["desde"], f["enviada_en"])
             c["lineas"].append(f)
-    return {"ahora": datetime.now(), "comandas": list(comandas.values()), "esperando": esperando}
+    # El pase ve EXACTAMENTE las mismas alertas operativas que la sala (mejora 9), de la misma
+    # función: dos pantallas que avisan de lo mismo con distintos números serían peor que una sola.
+    operativas = alertas_op.operativas()
+    return {"ahora": datetime.now(), "comandas": list(comandas.values()), "esperando": esperando,
+            "operativas": operativas["alertas"], "umbrales": operativas["umbrales"]}
 
 
 SIGUIENTE = {"enviada": "preparando", "preparando": "lista", "lista": "servida"}
@@ -2637,6 +2643,7 @@ def sala(u: dict = Depends(exige("camarero", "encargado"))):
             m["estado"] = "en_cocina"
 
     alertas.sort(key=lambda a: a["minutos"], reverse=True)
+    operativas = alertas_op.operativas()
     llevar = q("""SELECT COUNT(*) n FROM pedidos WHERE estado='abierto' AND tipo='llevar'""")[0]["n"]
     return {
         "ahora": datetime.now(),
@@ -2647,7 +2654,13 @@ def sala(u: dict = Depends(exige("camarero", "encargado"))):
         "por_mesa": round(comensales / ocupadas, 1) if ocupadas and comensales else None,
         "para_llevar": llevar,
         "alertas": alertas,
-        "umbrales": {"nota": espera_nota, "cuenta": espera_cuenta, "pase": espera_pase},
+        # Las operativas (mejora 9) van APARTE y no mezcladas con las de arriba: aquellas miran el
+        # reloj del cliente en la sala y estas la cocina y la caja. Juntarlas haría una lista en la
+        # que no se distingue «a la 4 nadie le ha tomado nota» de «la 4 lleva dos horas abierta»,
+        # que piden cosas distintas a personas distintas.
+        "operativas": operativas["alertas"],
+        "umbrales": {"nota": espera_nota, "cuenta": espera_cuenta, "pase": espera_pase,
+                     **operativas["umbrales"]},
     }
 
 

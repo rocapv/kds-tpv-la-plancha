@@ -379,6 +379,21 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Bloque 3: lo que queda fuera (31/12/2026, mejoras 9 y 10)
+
+**Alertas operativas (mejora 9).** Se calculan al preguntar y se pintan; **no se manda nada a
+nadie**: ni correo, ni mensaje al móvil, ni apunte en `avisos_empleado`. Es deliberado —un aviso que
+se guarda hay que marcarlo como visto, y un aviso que hay que marcar como visto acaba con doscientos
+sin leer— pero deja un hueco real: **si nadie está mirando la pantalla, nadie se entera**. Para una
+cocina con pantalla encendida vale; para un local donde el encargado no está delante, haría falta
+que la alerta saliera del local, y eso es un proyecto aparte (a quién, por dónde y con qué silencio
+nocturno). Lo que sí sería barato: un sonido en el pase cuando entra una alerta nueva, reusando el
+que ya tiene el KDS para las comandas.
+
+Lo otro que falta es **el histórico**: hoy una alerta desaparece en cuanto deja de ser verdad, así
+que no se puede responder a «cuántas veces pasó esto la semana pasada». Los datos están —la
+auditoría guarda las anulaciones y `lineas_pedido` las marcas de tiempo—, falta la consulta.
+
 ## Bloque 2: lo que queda fuera (31/12/2026, mejoras 5 a 8)
 
 **Modificadores (mejora 5).** La elección está en el TPV, que es lo que pedía el encargo. Lo que
