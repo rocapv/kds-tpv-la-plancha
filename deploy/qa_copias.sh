@@ -37,6 +37,12 @@ SOCKET="${KDS_DB_SOCKET:-$(
   done)}"
 BD="${KDS_QA_BD:-kds_tpv_test_copias}"
 TRABAJO="${KDS_QA_TRABAJO:-$HOME/pruebas_copias_kds}"
+# `$TRABAJO` también se borra con `rm -rf`, así que se mira antes qué es: si alguien arranca esto
+# con KDS_QA_TRABAJO=$HOME, el guion no puede ser quien le vacíe la cuenta.
+case "$TRABAJO" in
+  *pruebas_copias_kds*) : ;;
+  *) echo "KDS_QA_TRABAJO tiene que contener 'pruebas_copias_kds': no borro $TRABAJO" >&2; exit 2 ;;
+esac
 FUERA="${KDS_QA_FUERA:-$TRABAJO/fuera}"
 
 cliente() { mariadb --socket="$SOCKET" --skip-ssl "$@"; }
@@ -131,6 +137,33 @@ else
   mal "restaurar.sh sin la privada devolvió $salida_sin_clave (se esperaba 3)"
 fi
 
+# ─────────────── 2 bis · Y sin la privada NO se vacía la base ───────────────
+# El fallo más grave que ha tenido este guion, y el que esta comprobación existe para que no
+# vuelva: `restaurar.sh real --si-de-verdad` hacía DROP DATABASE y solo DESPUÉS descubría que no
+# podía descifrar. Resultado: base de producción vacía y copia sin abrir.
+#
+# La prueba anterior solo recorría `probar`, cuyo destino es una base de usar y tirar, así que no
+# tocaba la base de verdad y no podía cazarlo. Esta recorre `real`.
+paso "Sin la privada, 'restaurar.sh real' no toca la base"
+TABLAS_ANTES="$(cliente -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$BD'")"
+FILAS_ANTES="$(cliente -N -B "$BD" -e "SELECT COUNT(*) FROM productos")"
+salida_real=0
+KDS_COPIAS="$TRABAJO/local" KDS_COPIA_PRIVADA="$TRABAJO/no-existe.pem" \
+  bash "$RAIZ/deploy/restaurar.sh" real --si-de-verdad > "$TRABAJO/real_sin_clave.txt" 2>&1 \
+  || salida_real=$?
+TABLAS_DESPUES="$(cliente -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$BD'")"
+if [ "$salida_real" -eq 3 ] && [ "$TABLAS_ANTES" = "$TABLAS_DESPUES" ] \
+   && [ "$TABLAS_ANTES" -gt 0 ] 2>/dev/null; then
+  bien "sale con 3 y la base sigue con sus $TABLAS_DESPUES tablas"
+else
+  mal "la base ha pasado de $TABLAS_ANTES a $TABLAS_DESPUES tablas (salida $salida_real)"
+fi
+if [ "$FILAS_ANTES" = "$(cliente -N -B "$BD" -e "SELECT COUNT(*) FROM productos" 2>/dev/null)" ]; then
+  bien "y los $FILAS_ANTES productos siguen ahí"
+else
+  mal "se han perdido filas de la base real"
+fi
+
 # ─────────────── 3 · Ha salido del equipo ───────────────
 paso "La copia ha llegado al destino de fuera"
 case "$FUERA" in
@@ -171,6 +204,40 @@ if grep -q "$TESTIGO" "$TRABAJO/vuelto.sql"; then
 else
   mal "el testigo no está en la copia que vuelve"
 fi
+
+paso "Un incremental que no se puede aplicar no se cuenta como aplicado"
+# Este era el otro agujero serio: la tubería que aplica cada binlog acababa en `|| true`, así que
+# un incremental ilegible —clave equivocada, fichero a medias— se tragaba en silencio, se
+# anunciaba como «aplicado» y la restauración terminaba diciendo CORRECTA y saliendo con 0. Un
+# día entero de servicio perdido y dado por bueno.
+#
+# Se prueba plantando dos en el directorio de incrementales: uno cifrado con OTRA clave (no se
+# puede descifrar) y otro que se descifra pero no es un registro binario. No se llama a
+# `copia.sh incremental` porque eso haría `FLUSH BINARY LOGS` en el servidor, que aquí es el de
+# producción (queda apuntado en PENDIENTES).
+echo "ni binlog ni nada" | gzip > "$TRABAJO/falso.gz"
+openssl cms -encrypt -binary -aes-256-cbc -recip "$TRABAJO/otra-publica.pem" \
+  -keyopt rsa_padding_mode:oaep -outform DER \
+  -in "$TRABAJO/falso.gz" -out "$TRABAJO/vuelta/incrementales/con-otra-clave.gz.cms"
+bash "$RAIZ/deploy/copia.sh" cifrar "$TRABAJO/falso.gz" > /dev/null
+mv "$TRABAJO/falso.gz.cms" "$TRABAJO/vuelta/incrementales/no-es-binlog.gz.cms"
+touch "$TRABAJO/vuelta/incrementales/"*.cms          # más nuevos que la completa, si no se saltan
+
+salida_inc=0
+KDS_COPIAS="$TRABAJO/vuelta" KDS_COPIA_PRIVADA="$TRABAJO/privada-a-buen-recaudo.pem" \
+  bash "$RAIZ/deploy/restaurar.sh" probar > "$TRABAJO/incompleta.txt" 2>&1 || salida_inc=$?
+if [ "$salida_inc" -ne 0 ] && grep -q "SIN APLICAR" "$TRABAJO/incompleta.txt"; then
+  bien "la restauración se declara incompleta y sale con $salida_inc"
+else
+  mal "un incremental ilegible se ha colado (salida $salida_inc)"
+  tail -12 "$TRABAJO/incompleta.txt" >&2
+fi
+if grep -q "aplicados: 0 de 2" "$TRABAJO/incompleta.txt"; then
+  bien "cuenta 0 aplicados de 2, no 2 de 2"
+else
+  mal "el recuento de incrementales no dice la verdad: $(grep -m1 'incrementales aplicados' "$TRABAJO/incompleta.txt")"
+fi
+rm -f "$TRABAJO/vuelta/incrementales/"*.cms
 
 paso "Restauración completa desde la copia traída de fuera"
 if KDS_COPIAS="$TRABAJO/vuelta" KDS_COPIA_PRIVADA="$TRABAJO/privada-a-buen-recaudo.pem" \

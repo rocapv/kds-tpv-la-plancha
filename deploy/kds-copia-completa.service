@@ -1,6 +1,14 @@
 [Unit]
-Description=KDS+TPV: copia de seguridad completa
+#@ PLANTILLA: las marcas @algo@ las sustituye `deploy/instalar.sh` con los valores de
+#@ `deploy/entorno.sh`. Este fichero no se copia tal cual a systemd.
+Description=@NOMBRE@: copia de seguridad completa
 
 [Service]
 Type=oneshot
-ExecStart=%h/proyectos/kds_tpv/deploy/copia.sh completa
+# La ruta sale de @RAIZ@ y no de `%h/proyectos/kds_tpv`, que es donde NO está en ninguna de las
+# dos máquinas del proyecto: la unidad apuntaba a un guion inexistente y la copia semanal no se
+# hacía. Las variables de la base se pasan explícitas porque un `oneshot` de systemd arranca con
+# un entorno casi vacío y `entorno.sh` las deduciría de un $HOME que aquí puede no estar puesto.
+Environment=KDS_DB_NAME=@DB_NAME@
+Environment=KDS_DB_SOCKET=@DB_SOCKET@
+ExecStart=@RAIZ@/deploy/copia.sh completa

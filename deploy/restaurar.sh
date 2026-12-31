@@ -40,6 +40,11 @@ BD_PRUEBA="${BD}_prueba"
 CLAVES="${KDS_COPIA_CLAVES:-$DESTINO/claves}"
 PRIVADA="${KDS_COPIA_PRIVADA:-$CLAVES/privada.pem}"
 
+# Incrementales que no se han podido aplicar. Es global porque lo escribe `restaurar_en` y lo
+# tiene que mirar quien decide si la restauración vale: una copia a la que le falta un día de
+# binlogs no es una copia correcta aunque el volcado entrara bien.
+INC_FALLIDOS=0
+
 cliente() { mariadb --socket="$SOCKET" --skip-ssl "$@"; }
 registrar() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$DESTINO/copias.log"; }
 
@@ -110,7 +115,22 @@ restaurar_en() {
   completa="$(ultima_completa)"
   [ -n "$completa" ] || { echo "ERROR: no hay ninguna copia completa" >&2; exit 2; }
   echo "· copia completa: $(basename "$completa")"
-  case "$completa" in *.cms) echo "· cifrada: se descifra con $PRIVADA" ;; esac
+  # La clave se exige AQUÍ, antes de tocar nada, y no dentro de `abrir()`.
+  #
+  # Esto era un fallo grave y de los que no se ven leyendo: con una copia cifrada y sin la clave
+  # privada, `restaurar.sh real --si-de-verdad` llegaba al DROP DATABASE, lo ejecutaba, y solo
+  # después `abrir()` descubría que no podía descifrar y salía con un 3. Resultado: la base de
+  # producción vacía y la copia sin abrir. Cuarenta y cuatro tablas antes, cero después.
+  #
+  # La regla que faltaba es sencilla: **no se destruye nada hasta saber que lo que lo va a
+  # sustituir se puede leer**. Se comprueba la copia elegida y, si está cifrada y no hay privada,
+  # se para antes del DROP.
+  case "$completa" in
+    *.cms)
+      exigir_privada
+      echo "· cifrada: se descifra con $PRIVADA"
+      ;;
+  esac
   cliente -e "DROP DATABASE IF EXISTS \`$destino_bd\`; CREATE DATABASE \`$destino_bd\` CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci"
   abrir "$completa" | cliente "$destino_bd"
 
@@ -125,12 +145,23 @@ restaurar_en() {
   while IFS= read -r inc; do
     [ -n "$inc" ] || continue
     [ "$inc" -nt "$momento" ] || continue
-    abrir "$inc" | mariadb-binlog --database="$BD" - 2>/dev/null \
-      | sed "s/\`$BD\`/\`$destino_bd\`/g; s/^USE \`\?$BD\`\?/USE \`$destino_bd\`/" \
-      | cliente "$destino_bd" 2>/dev/null || true
-    aplicados=$((aplicados + 1))
+    # Se cuenta lo que SE HA APLICADO, no lo que se ha intentado.
+    #
+    # Antes la tubería acababa en `|| true` y el contador subía pase lo que pase: un incremental
+    # que no se podía descifrar —clave equivocada, fichero a medias— se tragaba en silencio, se
+    # anunciaba como «aplicado» y la restauración terminaba diciendo CORRECTA y saliendo con 0.
+    # Un agujero de un día entero de servicio dado por bueno. La condición del `if` abarca la
+    # tubería entera y, con `pipefail`, basta con que falle un eslabón para que no cuente.
+    if abrir "$inc" | mariadb-binlog --database="$BD" - 2>/dev/null \
+         | sed "s/\`$BD\`/\`$destino_bd\`/g; s/^USE \`\?$BD\`\?/USE \`$destino_bd\`/" \
+         | cliente "$destino_bd" 2>/dev/null; then
+      aplicados=$((aplicados + 1))
+    else
+      INC_FALLIDOS=$((INC_FALLIDOS + 1))
+      echo "  ATENCIÓN: no se ha podido aplicar $(basename "$inc")" >&2
+    fi
   done < <(printf '%s\n' ${incs[@]+"${incs[@]}"} | sort)
-  echo "· incrementales aplicados: $aplicados"
+  echo "· incrementales aplicados: $aplicados de $((aplicados + INC_FALLIDOS))"
 }
 
 probar() {
@@ -160,6 +191,11 @@ probar() {
   printf '%-16s %10s %10s %s\n' "huella" "${ha:0:8}" "${hb:0:8}" "$([ "$ha" = "$hb" ] && echo OK || echo DIFIERE)"
   [ "$ha" = "$hb" ] || fallos=$((fallos + 1))
 
+  if [ "$INC_FALLIDOS" -gt 0 ]; then
+    printf '%-16s %10s %10s %s\n' "incrementales" "$INC_FALLIDOS" "-" "SIN APLICAR"
+    fallos=$((fallos + 1))
+  fi
+
   cliente -e "DROP DATABASE \`$BD_PRUEBA\`"
   if [ "$fallos" -eq 0 ]; then
     registrar "restauracion OK ($(basename "$(ultima_completa)"))"
@@ -177,6 +213,12 @@ case "${1:-probar}" in
   real)
     [ "${2:-}" = "--si-de-verdad" ] || { echo "Esto machaca la base real. Repite con: $0 real --si-de-verdad" >&2; exit 1; }
     restaurar_en "$BD"
+    if [ "$INC_FALLIDOS" -gt 0 ]; then
+      registrar "RESTAURACION REAL INCOMPLETA sobre $BD: $INC_FALLIDOS incrementales sin aplicar"
+      echo "· restaurada la base real, pero INCOMPLETA: $INC_FALLIDOS incremental(es) sin aplicar." >&2
+      echo "  Falta lo que pasó después de la copia completa. No des el servicio por recuperado." >&2
+      exit 1
+    fi
     registrar "RESTAURACION REAL sobre $BD"
     echo "· restaurada la base real"
     ;;

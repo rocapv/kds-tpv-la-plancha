@@ -1,9 +1,12 @@
 [Unit]
-Description=KDS+TPV: probar la restauracion cada semana
+#@ PLANTILLA: las marcas @algo@ las sustituye `deploy/instalar.sh` con los valores de
+#@ `deploy/entorno.sh`. Este fichero no se copia tal cual a systemd.
+Description=@NOMBRE@: probar la restauracion cada semana
 
 [Timer]
 OnCalendar=Mon *-*-* 06:15:00
 Persistent=true
+Unit=@PREFIJO@-copia-prueba.service
 
 [Install]
 WantedBy=timers.target

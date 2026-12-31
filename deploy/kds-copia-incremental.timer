@@ -1,9 +1,12 @@
 [Unit]
-Description=KDS+TPV: copia incremental cada hora durante el servicio
+#@ PLANTILLA: las marcas @algo@ las sustituye `deploy/instalar.sh` con los valores de
+#@ `deploy/entorno.sh`. Este fichero no se copia tal cual a systemd.
+Description=@NOMBRE@: copia incremental cada hora durante el servicio
 
 [Timer]
 OnCalendar=*-*-* 09..23:55:00
 Persistent=true
+Unit=@PREFIJO@-copia-incremental.service
 
 [Install]
 WantedBy=timers.target

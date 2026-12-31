@@ -1,10 +1,14 @@
 [Unit]
-Description=KDS+TPV: copia completa semanal (lunes de madrugada, local cerrado)
+#@ PLANTILLA: las marcas @algo@ las sustituye `deploy/instalar.sh` con los valores de
+#@ `deploy/entorno.sh`. Este fichero no se copia tal cual a systemd.
+Description=@NOMBRE@: copia completa semanal (lunes de madrugada, local cerrado)
 
 [Timer]
 OnCalendar=Mon *-*-* 05:30:00
 Persistent=true
 RandomizedDelaySec=300
+# El nombre de la unidad lleva prefijo, asi que no se puede deducir del nombre del temporizador.
+Unit=@PREFIJO@-copia-completa.service
 
 [Install]
 WantedBy=timers.target
