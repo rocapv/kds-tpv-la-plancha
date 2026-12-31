@@ -106,8 +106,11 @@ $('#m-alta').onclick = async () => {
     $('#m-nombre').value = '';
     // El testigo se ensena aqui y no vuelve: se da hecha la direccion con la que se graba, porque
     // copiar 64 caracteres a mano en una tableta es como se equivoca la gente.
+    //
+    // Va TRAS LA ALMOHADILLA a proposito: lo que va detras de ella no se le manda al servidor, asi
+    // que no acaba en el registro de acceso ni en el diario de systemd. Como parametro si acababa.
     prompt('Abre esta direccion UNA VEZ en esa pantalla. No se vuelve a ensenar:',
-           `${location.origin}/kds.html?testigo=${d.secreto}`);
+           `${location.origin}/kds.html#testigo=${d.secreto}`);
     pintarMonitores();
   } catch (e) { aviso(e.message, 'error'); }
 };

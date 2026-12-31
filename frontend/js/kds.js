@@ -3,24 +3,33 @@
 // y sin sesión: es lo que evita que alguien tenga que teclear un PIN en la pared cada vez que se
 // reinicia, que es como se acaba con el PIN en un papel pegado al marco.
 //
-// Se puede grabar de dos maneras: pegándolo en la dirección una sola vez
-// (`/kds.html?testigo=<64 hex>`, que lo guarda y se quita de la barra para que no quede en el
-// historial) o desde la consola. Lo lee `comun.js` y lo manda en cada petición.
+// SE GRABA POR EL FRAGMENTO (`/kds.html#testigo=<64 hex>`) Y NO POR LA DIRECCIÓN, y esto es lo
+// importante de todo este bloque: lo que va detrás de la almohadilla **no se le manda al
+// servidor**. Antes iba como parámetro (`?testigo=…`) y eso lo metía en el registro de acceso de
+// uvicorn —que arranca sin `--no-access-log`—, o sea en el diario de systemd: persistido y legible
+// por cualquiera que lea ese diario o recoja un volcado. Y si alguien abría la dirección por
+// `http://`, el secreto cruzaba la red en claro antes del salto a `https`. Quitarlo de la barra con
+// `replaceState` limpiaba el historial del navegador, que era la mitad pequeña del problema.
 const GUARDADO_TESTIGO = 'kds_testigo';
 
 function tokenPantallaKds() {
   try { return localStorage.getItem(GUARDADO_TESTIGO) || null; } catch { return null; }
 }
 
-(function grabarTestigoDeLaDireccion() {
-  const url = new URL(location.href);
-  const puesto = (url.searchParams.get('testigo') || '').trim();
-  if (!/^[0-9a-f]{64}$/.test(puesto)) return;
+(function grabarTestigoDelFragmento() {
+  const puesto = (new URLSearchParams(location.hash.replace(/^#/, '')).get('testigo') || '').trim();
+  if (!/^[0-9a-f]{64}$/.test(puesto)) {
+    // Un testigo en la DIRECCIÓN no se acepta, y además se avisa: si se aceptara «por comodidad»,
+    // volvería el agujero del registro del servidor por la puerta de atrás.
+    if (new URL(location.href).searchParams.get('testigo')) {
+      console.warn('El testigo tiene que ir tras la almohadilla (#testigo=...), no como parámetro: '
+                   + 'en la dirección queda apuntado en el registro del servidor.');
+    }
+    return;
+  }
   try { localStorage.setItem(GUARDADO_TESTIGO, puesto); } catch { /* sin almacenamiento, no se graba */ }
-  // Fuera de la barra de direcciones: un testigo en el historial del navegador es un testigo
-  // copiable por cualquiera que se siente delante.
-  url.searchParams.delete('testigo');
-  history.replaceState(null, '', url.pathname + (url.search || '') + url.hash);
+  // Y fuera de la barra, que es lo que limpia el historial del navegador.
+  history.replaceState(null, '', location.pathname + location.search);
 })();
 
 // KDS: pantalla de cocina por estación.
@@ -47,14 +56,23 @@ async function pintarPantallas() {
   const actual = lista.find(p => p.clave === pantalla)
               || lista.find(p => p.estaciones === estacion)
               || (!pantalla && !estacion ? lista.find(p => !p.estaciones) : null);
-  const titulo = actual ? actual.nombre : (estacion ? estacion.split(',').join(' + ') : 'Pase (todas)');
-  $('#titulo').textContent = 'KDS · ' + titulo;
-  document.title = 'KDS ' + titulo;
+  // `t()` es el catálogo (mejora 10). Aquí hace falta de verdad y no por gusto: estas tres líneas
+  // se ejecutan DESPUÉS de que el catálogo haya hecho su pasada, así que pisaban el `<title>` y el
+  // `<h1>` ya traducidos con texto en castellano. Era un caso feo: había una prueba en verde
+  // diciendo que el título se traducía, y en esta pantalla no se traducía.
+  const t = x => (typeof traducirTexto === 'function' ? traducirTexto(x) : x);
+  const titulo = actual ? actual.nombre
+                        : (estacion ? estacion.split(',').join(' + ') : t('Pase (todas)'));
+  $('#titulo').textContent = t('KDS') + ' · ' + titulo;
+  document.title = t('KDS') + ' ' + titulo;
   $('#estaciones').innerHTML = lista.map(p =>
     `<a href="?pantalla=${encodeURIComponent(p.clave)}" title="${esc(p.detalle)}">
        <button class="${p === actual ? 'activa' : ''}">${esc(p.icono)} ${esc(p.nombre)}</button></a>`).join(' ');
 }
 
+// El gemelo exacto del fallo que esta mejora presumía de haber cazado: «🔔 off» estaba en el
+// catálogo y «🔔 on» no, así que en cuanto cocina activaba el sonido el botón volvía al castellano.
+// El mismo botón, el otro estado. Las dos están ahora, y el repintado las pasa por el catálogo.
 $('#b-sonido').onclick = () => { sonido = !sonido; $('#b-sonido').textContent = sonido ? '🔔 on' : '🔔 off'; if (sonido) pitido(); };
 function pitido() {
   if (!sonido) return;
@@ -115,8 +133,11 @@ function pintarDeshacer() {
   if (!b) return;
   b.disabled = !historial.length;
   b.title = historial.length
-    ? `Deshacer lo último (${historial.length} paso${historial.length > 1 ? 's' : ''} guardados)`
-    : 'Nada que deshacer';
+    // Se construye con el catálogo porque lleva un número dentro: una cadena interpolada no la
+    // puede traducir la pasada del catálogo, que casa textos enteros. Y este título pisaba el que
+    // el HTML sí traía traducido.
+    ? `${traducirTexto('Deshacer')} (${historial.length})`
+    : traducirTexto('Nada que deshacer');
 }
 
 // ── Pintado incremental ──

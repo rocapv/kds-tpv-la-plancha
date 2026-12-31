@@ -79,6 +79,14 @@ def test_el_testigo_se_ensena_una_sola_vez(cliente, encargado, monitor):
     assert "secreto" not in mio
     assert monitor["secreto"] not in str(d), "el testigo no puede salir del listado"
     assert len(monitor["secreto"]) == 64 and all(c in "0123456789abcdef" for c in monitor["secreto"])
+    # Y algo más fuerte que «no sale del listado»: **no está guardado en ningún sitio**. Lo que hay
+    # en la base es su resumen, así que de una copia del local no sale ningún testigo vivo (las
+    # copias de la mejora 3 salen cifradas, pero salen del local).
+    from app import pantallas_kds
+    fila = _db().q1("SELECT * FROM kds_dispositivos WHERE id=%s", (monitor["id"],))
+    assert "secreto" not in fila, "la columna del secreto en claro ya no existe"
+    assert fila["huella"] == pantallas_kds.huella_de(monitor["secreto"])
+    assert monitor["secreto"] not in str(fila)
 
 
 def test_el_perfil_de_la_pantalla_manda_sin_decirselo(cliente, camarero, encargado):
@@ -213,3 +221,76 @@ def test_solo_gestion_empareja_y_revoca(cliente, camarero, cocina, monitor):
     # Y el testigo de una pantalla no sirve para emparejar otra.
     assert cliente.post("/api/kds/monitores", headers=monitor["cab"],
                         json={"nombre": "Otra"}).status_code == 401
+
+
+# ─────────────── El arreglo: lo que no puede quedar escrito ni repetirse ───────────────
+def test_el_testigo_se_graba_por_el_fragmento_y_no_por_la_direccion():
+    """Lo que va tras la almohadilla **no se le manda al servidor**.
+
+    Con el testigo como parámetro de la dirección acababa en el registro de acceso de uvicorn —que
+    arranca sin `--no-access-log`— y por tanto en el diario de systemd: persistido y legible por
+    quien lea ese diario o recoja un volcado. Y abriéndolo por `http://`, el secreto cruzaba la red
+    en claro antes del salto. `replaceState` limpiaba el historial del navegador, que era la mitad
+    pequeña del problema.
+
+    Se comprueba sobre el código porque aquí no hay navegador: lo que se fija es que la pantalla
+    lee del fragmento, que NO acepta el parámetro, y que la dirección que se da al emparejar la
+    lleva tras la almohadilla.
+    """
+    from pathlib import Path
+    front = Path(__file__).resolve().parents[2] / "frontend"
+    kds = (front / "js" / "kds.js").read_text(encoding="utf-8")
+    assert "location.hash" in kds, "el testigo se lee del fragmento"
+    assert "grabarTestigoDelFragmento" in kds
+    # Y si alguien lo manda por la dirección, no se acepta: solo se avisa.
+    assert "searchParams.get('testigo')" in kds and "console.warn" in kds
+    assert "localStorage.setItem(GUARDADO_TESTIGO, puesto)" in kds
+    assert kds.count("localStorage.setItem(GUARDADO_TESTIGO") == 1, \
+        "un solo sitio donde se graba; dos caminos es como vuelve el agujero"
+
+    ajustes = (front / "ajustes.html").read_text(encoding="utf-8")
+    assert "/kds.html#testigo=" in ajustes
+    assert "/kds.html?testigo=" not in ajustes
+
+
+def test_revocar_dos_veces_no_apunta_dos_veces(cliente, encargado, monitor):
+    """Antes el UPDATE no tocaba nada pero la auditoría se llevaba un renglón nuevo y la respuesta
+    decía «ok»: el registro contaba tres revocaciones de una pantalla revocada una vez."""
+    tope = _db().q1("SELECT COALESCE(MAX(id),0) AS n FROM auditoria")["n"]
+    primera = cliente.delete(f"/api/kds/monitores/{monitor['id']}", headers=encargado)
+    assert primera.status_code == 200 and primera.json()["ok"] is True
+
+    segunda = cliente.delete(f"/api/kds/monitores/{monitor['id']}", headers=encargado)
+    assert segunda.status_code == 200
+    assert segunda.json()["ok"] is False and segunda.json()["ya_estaba"] is True
+
+    apuntes = _db().q("""SELECT * FROM auditoria WHERE id > %s AND accion='pantalla_revocada'""",
+                      (tope,))
+    assert len(apuntes) == 1, "una revocación, un apunte"
+
+
+def test_el_latido_no_escribe_en_cada_peticion(cliente, camarero, monitor):
+    """El KDS sondea seguido, y antes esto era un UPDATE en CADA petición: escritura constante sobre
+    la misma fila, con su bloqueo y su entrada en el registro binario, para un dato que solo sirve
+    para saber si una pantalla lleva un rato muerta."""
+    cliente.get("/api/kds", headers=monitor["cab"])
+    primero = _db().q1("SELECT visto_en FROM kds_dispositivos WHERE id=%s",
+                       (monitor["id"],))["visto_en"]
+    assert primero is not None
+
+    for _ in range(5):
+        cliente.get("/api/kds", headers=monitor["cab"])
+    despues = _db().q1("SELECT visto_en FROM kds_dispositivos WHERE id=%s",
+                       (monitor["id"],))["visto_en"]
+    assert despues == primero, "seis peticiones seguidas no pueden ser seis escrituras"
+
+    # Pasado el rato, sí se apunta: si no, el listado no distinguiría una pantalla viva de una
+    # muerta, que es para lo único que sirve el latido.
+    _db().q("UPDATE kds_dispositivos SET visto_en = DATE_SUB(NOW(), INTERVAL 5 MINUTE) WHERE id=%s",
+            (monitor["id"],))
+    cliente.get("/api/kds", headers=monitor["cab"])
+    ahora = _db().q1("SELECT visto_en FROM kds_dispositivos WHERE id=%s",
+                     (monitor["id"],))["visto_en"]
+    assert ahora > primero or (ahora - primero).total_seconds() >= 0
+    assert (_db().q1("SELECT TIMESTAMPDIFF(SECOND, visto_en, NOW()) AS s FROM kds_dispositivos "
+                     "WHERE id=%s", (monitor["id"],))["s"]) < 60

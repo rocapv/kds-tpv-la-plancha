@@ -26,6 +26,7 @@ de alta, grabar, comprobar y entonces encender. Mientras está apagado el testig
 pantalla con testigo entra sin PIN, que es la mitad útil de la mejora— y lo único que no hace es ser
 obligatorio. Queda anotado en `PENDIENTES.md` que ese es el último paso de la instalación.
 """
+import hashlib
 import secrets
 from datetime import datetime
 
@@ -46,24 +47,52 @@ def exige_testigo() -> bool:
     return bool(fila) and str(fila["valor"]).strip().lower() in ("si", "sí", "1", "true")
 
 
+def huella_de(secreto: str) -> str:
+    """El resumen que se guarda. La tabla no tiene los testigos: tiene sus huellas.
+
+    Importa por una razón concreta: desde la mejora 3 las copias del local salen cifradas FUERA del
+    local, así que una tabla con los secretos en claro significa que quien recupere una copia se
+    lleva todos los testigos de pantalla vivos. Con la huella, de una copia no sale ninguno.
+
+    No lleva sal ni un derivado lento a propósito, y no es pereza: esto no es una contraseña que
+    alguien elija —son 32 bytes de `secrets`, 256 bits de entropía—, así que no hay diccionario ni
+    fuerza bruta que valga y un SHA-256 directo sobra. Un pbkdf2 aquí solo añadiría latencia a cada
+    petición del KDS, que sondea seguido.
+    """
+    return hashlib.sha256(secreto.encode("utf-8")).hexdigest()
+
+
 def de_secreto(secreto: str | None) -> dict | None:
     """El dispositivo que tiene ese secreto, si está vivo. Revocado o de baja, no vale."""
     if not secreto or len(secreto) != 64:
         return None
-    return q1("""SELECT id, nombre, perfil FROM kds_dispositivos
-                 WHERE secreto=%s AND activo AND revocado_en IS NULL""", (secreto,))
+    return q1("""SELECT id, nombre, perfil, visto_en FROM kds_dispositivos
+                 WHERE huella=%s AND activo AND revocado_en IS NULL""", (huella_de(secreto),))
 
 
-def _late(dispositivo_id: int) -> None:
-    """Apunta el latido. Es lo único que permite saber qué pantalla está muerta sin ir a mirarla."""
-    q("UPDATE kds_dispositivos SET visto_en=NOW() WHERE id=%s", (dispositivo_id,))
+# Cada cuánto se apunta el latido, como poco. El KDS sondea seguido y antes esto era un UPDATE en
+# CADA petición: escritura constante sobre la misma fila, con su bloqueo y su entrada en el registro
+# binario, para un dato que solo sirve para saber si una pantalla lleva un rato muerta. Con un
+# minuto basta de sobra: la pantalla se considera viva hasta los tres.
+LATIDO_CADA_S = 60
+
+
+def _late(dispositivo: dict) -> None:
+    """Apunta el latido, como mucho una vez por minuto.
+
+    Es lo único que permite saber qué pantalla está muerta sin ir a mirarla a la cocina.
+    """
+    visto = dispositivo.get("visto_en")
+    if visto is not None and (datetime.now() - visto).total_seconds() < LATIDO_CADA_S:
+        return
+    q("UPDATE kds_dispositivos SET visto_en=NOW() WHERE id=%s", (dispositivo["id"],))
 
 
 def de_la_peticion(x_pantalla_kds: str | None = Header(None)) -> dict | None:
     """El dispositivo que manda la petición, si manda un testigo válido. No levanta nada."""
     d = de_secreto((x_pantalla_kds or "").strip())
     if d:
-        _late(d["id"])
+        _late(d)
     return d
 
 
@@ -128,8 +157,8 @@ def dar_de_alta(d: NuevoDispositivo, u: dict = Depends(exige("encargado"))):
         raise HTTPException(404, "Ese perfil de pantalla no existe")
     secreto = secrets.token_hex(LARGO_DEL_SECRETO)
     with conn() as c, c.cursor() as cur:
-        cur.execute("INSERT INTO kds_dispositivos (nombre, perfil, secreto) VALUES (%s,%s,%s)",
-                    (d.nombre.strip(), d.perfil, secreto))
+        cur.execute("INSERT INTO kds_dispositivos (nombre, perfil, huella) VALUES (%s,%s,%s)",
+                    (d.nombre.strip(), d.perfil, huella_de(secreto)))
         nuevo = cur.lastrowid
     auditoria.apuntar(u, auditoria.PANTALLA_EMPAREJADA, "kds_dispositivos", nuevo,
                       antes=None, despues=d.nombre.strip(),
@@ -146,9 +175,14 @@ def revocar(did: int, u: dict = Depends(exige("encargado"))):
     lo que se quiere poder contestar seis meses después es «qué aparatos han visto las comandas de
     esta cocina», no «cuáles ven las de hoy».
     """
-    d = q1("SELECT id, nombre FROM kds_dispositivos WHERE id=%s", (did,))
+    d = q1("SELECT id, nombre, revocado_en FROM kds_dispositivos WHERE id=%s", (did,))
     if not d:
         raise HTTPException(404, "Esa pantalla no existe")
+    # Revocar dos veces no revoca más, así que ni se apunta ni se dice que se ha hecho algo: antes
+    # el UPDATE no tocaba nada pero la auditoría se llevaba un renglón nuevo y la respuesta decía
+    # «ok», o sea que el registro contaba tres revocaciones de una pantalla que se revocó una vez.
+    if d["revocado_en"]:
+        return {"ok": False, "ya_estaba": True, "revocada_en": d["revocado_en"]}
     q("""UPDATE kds_dispositivos SET activo=FALSE, revocado_en=NOW()
          WHERE id=%s AND revocado_en IS NULL""", (did,))
     auditoria.apuntar(u, auditoria.PANTALLA_REVOCADA, "kds_dispositivos", did,
