@@ -18,34 +18,19 @@ DIR="$KDS_RAIZ"
 BD="$KDS_DB_NAME"
 MARIADB=("${KDS_MARIADB[@]}" "$BD")
 
-"${MARIADB[@]}" -e "CREATE TABLE IF NOT EXISTS migraciones (
-  fichero   VARCHAR(120) NOT NULL PRIMARY KEY,
-  aplicada  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB"
+# Desde la mejora 19 la cuenta la lleva `app/migraciones.py`, que es el mismo trabajo con tres cosas
+# que aquí no había: una tabla con la HUELLA del contenido —así se sabe si una migración ya aplicada
+# ha cambiado, que es lo que más falta ha hecho en este proyecto—, un orden estable pese al número 11
+# duplicado, y pruebas sobre una base vacía Y sobre una ya migrada. Este guion se queda como la
+# puerta de entrada de siempre: lo que aporta es saber qué base y por qué socket, que sale de
+# `entorno.sh` y no de aquí.
+#
+# La tabla vieja `migraciones` NO se borra: sus filas se importan a `esquema_version` y se deja
+# estar, porque es el único registro de cuándo se aplicó cada cosa en el local que está en marcha.
+VENV="${KDS_VENV:-$DIR/backend/.venv}"
+PY_BIN="$VENV/bin/python"
+[ -x "$PY_BIN" ] || PY_BIN="python3"
 
-# ¿Base recién montada o base en marcha? Si ya hay pedidos, esto no es una instalación.
-YA_VIVA=$("${MARIADB[@]}" -N -B -e "SELECT COUNT(*) FROM information_schema.tables
-                                   WHERE table_schema='$BD' AND table_name='pedidos'")
-PRIMERA=$("${MARIADB[@]}" -N -B -e "SELECT COUNT(*) FROM migraciones")
-
-nuevas=0
-for guion in "$DIR"/backend/sql/*.sql; do
-  nombre="$(basename "$guion")"
-  case "$nombre" in 01_schema.sql|02_seed.sql) continue;; esac
-  puesta=$("${MARIADB[@]}" -N -B -e "SELECT COUNT(*) FROM migraciones WHERE fichero='$nombre'")
-  [ "$puesta" = "1" ] && continue
-
-  # Antes, la primera vez sobre una base ya en marcha se apuntaba TODO como aplicado sin
-  # ejecutarlo. Parecía prudente y salió caro: `14_imagenes.sql` estaba en el repo pero sus
-  # tablas nunca se habían creado, así que quedó marcado como aplicado y el día que algo las
-  # necesitó, no existían. Ahora se ejecutan todas: son idempotentes a propósito (CREATE TABLE
-  # IF NOT EXISTS, ADD COLUMN IF NOT EXISTS, INSERT IGNORE) y las dos únicas que no lo son
-  # —01_schema, que empieza con DROP, y 02_seed— están excluidas más arriba.
-  echo "· aplicando $nombre"
-  "${MARIADB[@]}" < "$guion"
-  "${MARIADB[@]}" -e "INSERT IGNORE INTO migraciones (fichero) VALUES ('$nombre')"
-  nuevas=$((nuevas + 1))
-done
-
-echo "ampliaciones aplicadas: $nuevas"
-[ "$YA_VIVA" = "1" ] || echo "(base nueva)"
+cd "$DIR/backend"
+KDS_DB_NAME="$BD" KDS_DB_SOCKET="${KDS_DB_SOCKET:-}" KDS_DB_USER="${KDS_DB_USER:-}" \
+  "$PY_BIN" -m app.migraciones "$@"

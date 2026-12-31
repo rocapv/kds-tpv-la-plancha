@@ -25,6 +25,12 @@ ALTER TABLE solicitudes
 -- comanda es el filtro de `pedido_cliente`, que además explica por qué la para.
 ALTER TABLE solicitud_lineas MODIFY COLUMN cantidad SMALLINT UNSIGNED NOT NULL DEFAULT 1;
 ALTER TABLE solicitud_lineas DROP CONSTRAINT IF EXISTS `solicitud_lineas.cantidad`;
+-- El DROP de delante es lo que hace esto REAPLICABLE, y hacía falta: sin él, aplicar este fichero
+-- dos veces falla con «Duplicate CHECK constraint name» y deja el aplicador parado a mitad. Nadie
+-- lo había notado porque el aplicador nunca repite —y porque el montaje de pruebas levanta la base
+-- de cero—, pero una migración que no se puede volver a aplicar es una mina para cualquier
+-- recuperación de copia o cualquier reintento (mejora 19).
+ALTER TABLE solicitud_lineas DROP CONSTRAINT IF EXISTS chk_solicitud_cantidad;
 ALTER TABLE solicitud_lineas ADD CONSTRAINT chk_solicitud_cantidad
   CHECK (cantidad > 0 AND cantidad <= 999);
 
