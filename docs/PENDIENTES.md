@@ -321,31 +321,45 @@ Lo que sigue sin cubrir:
   se cuela, pero no llama a `copia.sh incremental`, porque eso hace `FLUSH BINARY LOGS` en el
   servidor y aquí el servidor es el de producción. Para medirlo hace falta una MariaDB de usar y
   tirar con `log_bin` propio.
-- **Las unidades de la copia no las genera el instalador.** `kds-copia-completa`, `-incremental` y
-  `-prueba` ya son plantillas con `@RAIZ@`, `@PREFIJO@` y `@NOMBRE@` como las demás (antes apuntaban
-  a `%h/proyectos/kds_tpv/deploy/copia.sh`, que no existe en ninguna de las dos máquinas: la copia
-  semanal **no se estaba haciendo**). Falta añadirlas a `UNIDADES_USUARIO` en `deploy/instalar.sh`,
-  que es de la mejora 15 y no se toca desde aquí. Hasta entonces se instalan a mano sustituyendo las
-  marcas con `bash deploy/instalar.sh --solo-unidades DIR` o a mano.
+- **Las unidades de la copia ya las genera el instalador** (31/12/2026, por la tarde). Están en
+  `UNIDADES_USUARIO` y en `UNIDADES_SISTEMA` de `deploy/instalar.sh`, con variante propia en
+  `deploy/raspa/` para las tres de servicio —la de sistema necesita `User=`— y el temporizador
+  compartido, que es idéntico en las dos máquinas. El instalador las habilita y falla si no puede.
 
-Tres fallos propios que encontró el revisor y que ya están arreglados, porque el tipo de fallo se
-repite y conviene tenerlo escrito: `restaurar.sh real` hacía el `DROP DATABASE` **antes** de
-comprobar que podía descifrar (base vacía y copia sin abrir); un incremental ilegible se contaba
-como aplicado y la restauración salía «CORRECTA»; y los dos `rm -rf` del guion de pruebas se
-montaban con una variable de entorno sin mirar qué había dentro.
+  Esto estuvo roto **tres meses y por tres motivos independientes**, y los tres hacían falta para
+  que la copia no se hiciera; arreglar uno solo no habría bastado, así que van escritos:
 
-Lo que sigue sin cubrir:
+  1. **El instalador no las conocía.** Las plantillas existían, `README.md` documentaba los tres
+     temporizadores como si estuvieran puestos, y esta misma nota avisaba de que faltaba añadirlas.
+     Nadie las generaba, así que `systemctl is-enabled kds-copia-completa.timer` decía `not-found`.
+  2. **`ExecStart` apuntaba al guion a pelo**, y los guiones de `deploy/` están en git con modo
+     100644, sin bit de ejecución. La unidad falla con «Permission denied» nada más instalarse;
+     `systemd-analyze verify` lo canta sin arrancarla siquiera. Ahora llevan `/bin/bash` delante,
+     como `kds-actualiza.service`, que es la única de este proyecto que lleva desde septiembre
+     arrancando bien en Raspa.
+  3. **En Raspa `log_bin` está a 0** (`SELECT @@log_bin` → 0, comprobado el 31/12). La incremental
+     sale con código 2, y la completa del repositorio usa `--master-data=2`, que **exige** registro
+     binario: habría fallado también. Encenderlo pide tocar `my.cnf` y **reiniciar MariaDB**, y
+     `kds-tpv.service` tiene `Requires=mariadb.service`, o sea que el TPV se cae un momento. Con el
+     local cerrado y avisando, no a media tarde.
+
+- **Lo que hay puesto HOY en el bar no es esto**, y conviene no confundirlo: mientras la rama siga
+  sin desplegar, en Raspa corre `~/.local/bin/kds-copia-bar` con la unidad de sistema
+  `kds-copia-bar.timer`, **diaria a las 05:30**. Vive fuera del repositorio a propósito, porque
+  `deploy/raspa/actualizar.sh` aborta si `git status --porcelain` devuelve algo: un fichero
+  parcheado dentro de `~/kds_tpv` dejaría al bar sin actualizaciones automáticas. Hace volcado
+  `--single-transaction`, lo **verifica restaurándolo** en `kds_tpv_test_verifica` y lo duplica a
+  `/mnt/extern4tb/copias_kds`, que es otro disco físico. No cifra: eso lo hace `deploy/copia.sh`
+  con clave pública, y es el motivo de desplegarlo. El día que la rama entre y `log_bin` esté
+  encendido, manda `deploy/copia.sh` y **este apaño se retira**; los nombres no chocan a propósito.
+
+- **Es diaria y no semanal por una razón**: sin `log_bin` no hay incrementales que cubran los días
+  de en medio, así que «semanal» querría decir perder hasta siete días de servicio. Cuesta 364 KB.
 
 - **Generar un incremental cifrado de verdad.** `qa_copias.sh` prueba que un incremental ilegible no
   se cuela, pero no llama a `copia.sh incremental`, porque eso hace `FLUSH BINARY LOGS` en el
   servidor y aquí el servidor es el de producción. Para medirlo hace falta una MariaDB de usar y
   tirar con `log_bin` propio.
-- **Las unidades de la copia no las genera el instalador.** `kds-copia-completa`, `-incremental` y
-  `-prueba` ya son plantillas con `@RAIZ@`, `@PREFIJO@` y `@NOMBRE@` como las demás (antes apuntaban
-  a `%h/proyectos/kds_tpv/deploy/copia.sh`, que no existe en ninguna de las dos máquinas: la copia
-  semanal **no se estaba haciendo**). Falta añadirlas a `UNIDADES_USUARIO` en `deploy/instalar.sh`,
-  que es de la mejora 15 y no se toca desde aquí. Hasta entonces se instalan a mano sustituyendo las
-  marcas con `bash deploy/instalar.sh --solo-unidades DIR` o a mano.
 
 Tres cosas más que conviene saber:
 
@@ -450,6 +464,20 @@ y sobre base ya migrada. Lo que queda:
 
 Tres cosas que harán tropezar el primer `desplegar.sh` en Raspa, y ninguna es un fallo del código:
 es que el guion y la máquina no se conocen todavía.
+
+> **NO SE LANZAN LOS GUIONES DE `~/kds_tpv/deploy/` EN RASPA.** Ese árbol está en el commit
+> `30515df`, de septiembre, no en la rama: allí `instalar.sh` tiene 55 líneas en vez de 146,
+> `copia.sh` 108 en vez de 314 y **`entorno.sh` ni existe**. El 31/12/2026 a las 20:07 lancé allí
+> un `instalar.sh --entorno`, que en la rama solo imprime lo que resuelve y se calla; la versión de
+> septiembre no conoce ese argumento, se lo comió y **aplicó las migraciones 03 a 24 sobre la base
+> de producción del bar**, con el local abierto. No hubo daño —las migraciones no llevan `DROP`,
+> `TRUNCATE` ni `DELETE`, los `INSERT` o eran `IGNORE` o chocaron con la clave primaria, la tabla
+> `migraciones` siguió con 26 filas y los recuentos y los 878.823,85 € cobrados cuadraron después—,
+> pero varias tablas se reconstruyeron por `ALTER` en horario de servicio y eso pudo haber salido
+> caro. La regla que queda: **lo que se ejecute contra la máquina del bar se genera en la Pecera y
+> se sube**, o se comprueba antes con `git -C ~/kds_tpv log --oneline -1` qué versión hay allí.
+
+
 
 1. **`desplegar.sh` reinicia `kds-tpv.service` y `kds-tpv-http.service`, y en Raspa esas unidades de
    usuario no están instaladas.** Lo que atiende allí es un `uvicorn` en `127.0.0.1:8092` levantado

@@ -24,8 +24,27 @@ AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Plantillas → nombre de la unidad generada. El nombre lleva el prefijo, así que dos
 # instalaciones en la misma máquina no se pisan las unidades.
-UNIDADES_USUARIO=(kds-tpv.service kds-tpv-http.service kds-mariadb.service)
-UNIDADES_SISTEMA=(kds-tpv.service kds-actualiza.service kds-actualiza.timer)
+#
+# LAS UNIDADES DE LA COPIA ESTÁN AQUÍ DESDE EL 31/12/2026, y antes no, que es la razón de que el
+# bar llevara desde el 23/09/2026 **sin una sola copia de seguridad**. Las plantillas existían,
+# `README.md` documentaba los tres temporizadores como si estuvieran puestos y `docs/PENDIENTES.md`
+# avisaba de que faltaba añadirlas aquí; lo que no existía era nadie que las generase, así que
+# `systemctl is-enabled kds-copia-completa.timer` contestaba `not-found` y nadie lo miró. Una
+# plantilla que ningún instalador lee es un fichero, no una copia de seguridad.
+UNIDADES_USUARIO=(kds-tpv.service kds-tpv-http.service kds-mariadb.service
+                  kds-copia-completa.service kds-copia-completa.timer
+                  kds-copia-incremental.service kds-copia-incremental.timer
+                  kds-copia-prueba.service kds-copia-prueba.timer)
+UNIDADES_SISTEMA=(kds-tpv.service kds-actualiza.service kds-actualiza.timer
+                  kds-copia-completa.service kds-copia-completa.timer
+                  kds-copia-incremental.service kds-copia-incremental.timer
+                  kds-copia-prueba.service kds-copia-prueba.timer)
+
+# Los temporizadores se habilitan, no se arrancan: `enable` es lo que hace que salten solos, y un
+# `--now` sobre un temporizador solo adelanta el reloj, no la copia. Se separan de los servicios
+# porque a estos sí se les hace `restart`, y reiniciar un `oneshot` lanzaría una copia completa en
+# mitad de la instalación.
+TEMPORIZADORES=(kds-copia-completa.timer kds-copia-incremental.timer kds-copia-prueba.timer)
 
 generadas() {   # nombre final de una plantilla, con el prefijo puesto
   echo "${1/#kds-/$KDS_PREFIJO-}"
@@ -41,7 +60,13 @@ genera_unidades() {   # genera_unidades <directorio-usuario> [<directorio-sistem
   done
   [ -n "$sistema" ] || return 0
   for u in "${UNIDADES_SISTEMA[@]}"; do
-    kds_plantilla "$AQUI/raspa/$u" "$sistema/$(generadas "$u")"
+    # Las unidades de sistema que necesitan algo distinto en Raspa —`User=`, sobre todo— tienen su
+    # propia plantilla en `raspa/`; las que son idénticas en las dos máquinas, como los
+    # temporizadores, se cogen de aquí y no se duplican. Duplicar un fichero idéntico es la forma
+    # habitual de que dentro de un año solo esté arreglado uno de los dos.
+    local plantilla="$AQUI/raspa/$u"
+    [ -f "$plantilla" ] || plantilla="$AQUI/$u"
+    kds_plantilla "$plantilla" "$sistema/$(generadas "$u")"
     echo "  · $sistema/$(generadas "$u")"
   done
   kds_plantilla "$AQUI/nginx-kds-tpv.conf" "$sistema/nginx-$KDS_PREFIJO-tpv.conf"
@@ -108,6 +133,15 @@ SERVICIOS=("$KDS_PREFIJO-tpv.service" "$KDS_PREFIJO-tpv-http.service")
 systemctl --user daemon-reload
 systemctl --user enable --now "${SERVICIOS[@]}"
 systemctl --user restart "${SERVICIOS[@]}"
+
+# Y los temporizadores de la copia, que es lo que hace que la copia exista. Van con `enable --now`
+# (el `--now` aquí arranca el TEMPORIZADOR, no la copia) y con el prefijo puesto, igual que todo
+# lo demás. Si uno no se puede habilitar el instalador FALLA en vez de seguir: una instalación que
+# termina diciendo OK y deja el sistema sin copias es exactamente lo que pasó en el bar.
+TEMPORIZADORES_PUESTOS=()
+for t in "${TEMPORIZADORES[@]}"; do TEMPORIZADORES_PUESTOS+=("$(generadas "$t")"); done
+systemctl --user enable --now "${TEMPORIZADORES_PUESTOS[@]}"
+echo "· temporizadores de la copia: ${TEMPORIZADORES_PUESTOS[*]}"
 
 # La comprobación REINTENTA y, si no contesta, el instalador FALLA. Antes era un `sleep 3` y un
 # `curl ... && echo`: en una máquina cargada el arranque tarda más de tres segundos, el curl se

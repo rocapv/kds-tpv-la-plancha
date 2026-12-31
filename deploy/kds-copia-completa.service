@@ -9,6 +9,14 @@ Type=oneshot
 # dos máquinas del proyecto: la unidad apuntaba a un guion inexistente y la copia semanal no se
 # hacía. Las variables de la base se pasan explícitas porque un `oneshot` de systemd arranca con
 # un entorno casi vacío y `entorno.sh` las deduciría de un $HOME que aquí puede no estar puesto.
+#
+# Y se invoca con `/bin/bash` DELANTE, que no es manía: los guiones de `deploy/` están en git con
+# modo 100644, sin bit de ejecución (`git ls-files -s deploy/*.sh` lo enseña), y el repositorio se
+# clona con `core.fileMode=false`. Un `ExecStart=@RAIZ@/deploy/copia.sh` falla con «Permission
+# denied» en cuanto se instala —lo dice `systemd-analyze verify` antes incluso de arrancarla—, y
+# esa era la TERCERA razón independiente por la que la copia del bar no podía hacerse. La unidad
+# que sí funciona en Raspa desde septiembre, `kds-actualiza.service`, ya llamaba así a su guion:
+# esto es ponerse de acuerdo con lo que está demostrado que arranca.
 Environment=KDS_DB_NAME=@DB_NAME@
 Environment=KDS_DB_SOCKET=@DB_SOCKET@
-ExecStart=@RAIZ@/deploy/copia.sh completa
+ExecStart=/bin/bash @RAIZ@/deploy/copia.sh completa

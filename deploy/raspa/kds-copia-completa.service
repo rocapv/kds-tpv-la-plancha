@@ -1,0 +1,26 @@
+[Unit]
+#@@ PLANTILLA de la unidad de SISTEMA (Raspa). Las marcas @algo@ las sustituye
+#@ `bash deploy/instalar.sh --solo-unidades <dir>`, que la deja en <dir>/sistema/ para
+#@ revisarla antes de copiarla a /etc/systemd/system/ a mano. No se instala sola.
+#
+# Por qué hay una variante de sistema y no vale la de usuario: en Raspa no hay unidades de
+# usuario —`systemctl --user list-unit-files 'kds*'` devuelve cero— y el usuario `roca` no tiene
+# `linger`, así que un temporizador de usuario solo correría mientras hubiera sesión abierta. Una
+# copia de seguridad que depende de que alguien haya entrado por SSH no es una copia de seguridad.
+Description=@NOMBRE@: copia de seguridad completa
+
+[Service]
+Type=oneshot
+# User= es la diferencia que importa. Sin él la unidad corre como root, `entorno.sh` resuelve
+# KDS_USUARIO con `id -un` → root, y las copias del bar acabarían en /root/copias: un sitio que
+# nadie mira, con permisos que no son los del resto de las copias. KDS_USUARIO se pasa ADEMÁS
+# explícito porque `entorno.sh` deduce de ahí el home (por `getent passwd`), y así la ruta no
+# depende de si systemd ha puesto $HOME o no.
+User=@USUARIO@
+Group=@GRUPO@
+WorkingDirectory=@RAIZ@
+Environment=KDS_USUARIO=@USUARIO@
+Environment=KDS_DB_USER=@DB_USER@
+Environment=KDS_DB_NAME=@DB_NAME@
+Environment=KDS_DB_SOCKET=@DB_SOCKET@
+ExecStart=/bin/bash @RAIZ@/deploy/copia.sh completa

@@ -7,4 +7,4 @@ Description=@NOMBRE@: copia incremental (binlogs)
 Type=oneshot
 Environment=KDS_DB_NAME=@DB_NAME@
 Environment=KDS_DB_SOCKET=@DB_SOCKET@
-ExecStart=@RAIZ@/deploy/copia.sh incremental
+ExecStart=/bin/bash @RAIZ@/deploy/copia.sh incremental

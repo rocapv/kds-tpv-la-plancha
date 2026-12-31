@@ -1,0 +1,24 @@
+[Unit]
+#@@ PLANTILLA de la unidad de SISTEMA (Raspa). Las marcas @algo@ las sustituye
+#@ `bash deploy/instalar.sh --solo-unidades <dir>`, que la deja en <dir>/sistema/ para
+#@ revisarla antes de copiarla a /etc/systemd/system/ a mano. No se instala sola.
+#
+# Esta es la unidad que convierte un fichero en una copia de seguridad: restaura y compara. Lo que
+# ejecuta es `restaurar.sh probar`, que trabaja SOLO sobre `<base>_prueba` —la crea, la llena, la
+# compara y la borra— y no toca la base buena en ningún momento. Merece decirlo porque el mismo
+# guion tiene un modo `real` que sí la machaca, y el 31/12/2026 se descubrió que ese modo hacía el
+# `DROP DATABASE` ANTES de comprobar que podía descifrar: con la clave privada ausente dejaba la
+# base vacía y sin nada que restaurar. Por eso aquí se llama a `probar` y nunca a `real`, y por eso
+# `probar` es además la acción por defecto del guion.
+Description=@NOMBRE@: prueba de restauracion de la copia
+
+[Service]
+Type=oneshot
+User=@USUARIO@
+Group=@GRUPO@
+WorkingDirectory=@RAIZ@
+Environment=KDS_USUARIO=@USUARIO@
+Environment=KDS_DB_USER=@DB_USER@
+Environment=KDS_DB_NAME=@DB_NAME@
+Environment=KDS_DB_SOCKET=@DB_SOCKET@
+ExecStart=/bin/bash @RAIZ@/deploy/restaurar.sh probar
