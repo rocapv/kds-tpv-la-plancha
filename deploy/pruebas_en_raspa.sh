@@ -68,8 +68,15 @@ tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy .
 # entorno limpio caían 13 pruebas y solo pasaban en el venv de quien la había instalado a mano. Un
 # verde que nadie más puede reproducir no es un verde. `pip install -r` sobre lo que ya está puesto
 # no hace nada, así que cuesta un par de segundos y evita que vuelva a pasar.
+# El entorno que ya existe NO se da por bueno: se comprueba que sea hermético y, si no lo es, se
+# tira y se rehace. Esto también viene de un fallo real, del 31/12/2026: un `.venv` creado ANTES
+# del arreglo de arriba —o sea, con `--system-site-packages`— pasaba el `[ -x .venv/bin/python ]`
+# sin más y se reutilizaba tal cual, así que una pasada entera corrió con los paquetes del sistema
+# creyéndose hermética. El guion decía una cosa y la máquina hacía otra, que es la peor clase de
+# fallo que puede tener una herramienta de medir.
 ssh raspa "set -e
   cd ~/$REMOTO
+  grep -qx 'include-system-site-packages = false' .venv/pyvenv.cfg 2>/dev/null || rm -rf .venv
   [ -x .venv/bin/python ] || python3 -m venv .venv
   export PYTHONNOUSERSITE=1
   .venv/bin/pip -q install -r backend/requirements.txt -r backend/requirements-dev.txt
