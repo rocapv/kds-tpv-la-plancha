@@ -379,6 +379,37 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Bloque 6: lo que queda fuera (31/12/2026, mejoras 19 y 20)
+
+**Migraciones con versión (mejora 19).** Hecho el aplicador, la huella y las pruebas sobre base vacía
+y sobre base ya migrada. Lo que queda:
+
+- **No deshace, y no lo va a hacer.** Una migración que borra una columna no se puede deshacer sin
+  inventarse los datos; lo que hay para volver atrás es la copia de la mejora 3. Está dicho en el
+  módulo, pero conviene que esté también aquí: si alguien espera un «bajar una versión», no existe.
+- **La tabla vieja `migraciones` se queda ahí.** No estorba —el aplicador importa sus filas y no la
+  vuelve a mirar— pero son dos tablas diciendo lo mismo, y la primera vez que alguien la vea se va a
+  preguntar cuál manda. Borrarla es una migración de una línea; no se hace ahora porque es el único
+  registro de cuándo se aplicó cada cosa en el local que está en marcha.
+- **El número 11 sigue duplicado.** Convivir con ello es lo correcto, pero el día que haya un
+  `esquema_version` con cien filas convendría poder decir «el esquema está en la versión N», y con un
+  número repetido eso no se puede decir sin elegir una convención. Hoy la respuesta honesta es «estos
+  son los ficheros aplicados», que es lo que da el aplicador.
+
+**`main.py` troceado (mejora 20).** De 4.074 líneas a 219, con las 184 rutas idénticas. Lo que queda:
+
+- **La cabecera de imports se copió tal cual a los nueve módulos**, así que algunos importan lo que no
+  usan. Es ruido, no un fallo, y limpiarlo a mano en nueve ficheros habría sido la parte con más
+  riesgo de todo el movimiento: se hace de un tirón cuando haya un linter en el flujo (mejora 18),
+  que es quien debe decir qué sobra.
+- **`rutas_sala.py` son 900 líneas y `rutas_cliente.py` 747.** El encargo era `main.py`, y está
+  cumplido, pero esos dos piden otro corte: «la sala» mezcla el plano del local con las reservas, que
+  son dos cosas distintas.
+- **El orden de los `include_router` importa en un sitio y ahora hay prueba.** `rutas_seguridad` va
+  primero porque `/api/facturas/cadena` tiene que registrarse antes que `/api/facturas/{fid}`. Al
+  trocear se coló justo ese error —ocho pruebas en rojo— y de ahí salió `test_rutas.py`, que detecta
+  cualquier ruta literal tapada por una parametrizada. Esa prueba es más valiosa que el troceo.
+
 ## Anotado en el arreglo del 31/12 (tarde)
 
 - **La frase sobre `app/vision.py` que escribí en un mensaje de commit es FALSA.** Dije que al dejar
