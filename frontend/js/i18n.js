@@ -60,17 +60,22 @@ async function cargarCatalogo(idioma) {
   }
 }
 
+// La clave del catálogo está NORMALIZADA: sin espacios alrededor y con los blancos de dentro
+// colapsados. Los textos de ayuda del HTML vienen partidos en varias líneas con la sangría de su
+// etiqueta, y una clave con esos saltos dentro sería imposible de mantener: cualquiera que
+// reindentara el HTML la rompería sin haber tocado un solo texto.
+const normaliza = t => String(t).replace(/\s+/g, ' ').trim();
+
 function traducir(texto) {
   const limpio = String(texto);
-  const puesto = catalogo[limpio];
-  if (puesto) return puesto;
-  // Un texto con espacios alrededor («Cantidad ») se busca también sin ellos, y se devuelven los
-  // espacios: así el catálogo no necesita una entrada por cada variante con espacios.
-  const recortado = limpio.trim();
-  if (recortado && catalogo[recortado]) {
-    return limpio.replace(recortado, catalogo[recortado]);
-  }
-  return limpio;
+  if (catalogo[limpio]) return catalogo[limpio];
+  const clave = normaliza(limpio);
+  if (!clave || !catalogo[clave]) return limpio;
+  // Se conservan los espacios y saltos de alrededor: en «Cantidad » el espacio separa del campo
+  // que viene detrás, y quitarlo pegaría las dos cosas.
+  const delante = limpio.match(/^\s*/)[0];
+  const detras = limpio.match(/\s*$/)[0];
+  return delante + catalogo[clave] + detras;
 }
 
 // ── Pasada por el documento ────────────────────────────────────────────────────────────────────
@@ -102,6 +107,13 @@ function traduceNodo(nodo) {
 function aplicarIdioma(raiz = document.body) {
   if (idiomaActual === 'es' || !raiz) return;
   traduceNodo(raiz);
+  // El `<title>` vive en la cabecera, fuera del cuerpo, así que no lo alcanzaba el recorrido: la
+  // pestaña del navegador se quedaba en castellano. Se traduce aparte, y solo él: el resto de la
+  // cabecera son metadatos, no texto que lea nadie.
+  if (raiz === document.body && document.title) {
+    const puesto = traducir(document.title);
+    if (puesto !== document.title) document.title = puesto;
+  }
 }
 
 // Las pantallas repintan solas y mucho (el KDS cada vez que cocina toca algo, el TPV con cada

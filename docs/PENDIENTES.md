@@ -457,7 +457,7 @@ pantalla de recogida, que ya existía, y atarlo a un testigo por pantalla es el 
 **mejora 17** (pantallas de mesa con su secreto). Cuando se haga la 17, este endpoint pasa a pedir
 el testigo de la pantalla en vez del identificador de la mesa.
 
-Enseña una mesa, la que diga la dirección
+**Y la pantalla enseña una sola mesa.** Enseña la que diga la dirección
 (`/mostrador.html?mesa=3`). Para una barra con varias mesas haría falta o un monitor por mesa o que
 la pantalla siga a la mesa que se está cobrando, y eso segundo necesita saber desde el servidor cuál
 es «la mesa de la barra», que hoy no existe.
