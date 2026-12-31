@@ -145,9 +145,31 @@ def app_activa() -> bool:
 
 
 # ─────────────── La huella encadenada (RD 1007/2023) ───────────────
-# La fórmula es la de la AEAT y no se improvisa: ocho campos en un orden fijo, unidos por «&», y
-# SHA-256 en hexadecimal y mayúsculas. Está comprobada contra los ejemplos publicados en el
-# laboratorio de `docs/reto1`; lo que se hace aquí es aplicarla a las facturas de verdad.
+# La fórmula no se improvisa ni se deduce. Sale, campo por campo, de:
+#
+#   AEAT, «Detalle de las especificaciones técnicas para generación de la huella o hash de los
+#   registros de facturación», aplicación VERI*FACTU, versión 0.1.2, 27/08/2024
+#   (apartado 3 «Datos de entrada», caso a: registros de facturación de alta; apartado 5, formato
+#   de salida; apartado 6.1, ejemplo).
+#
+# De ahí, literalmente: los ocho campos van **en ese orden**, concatenados como
+# `nombreCampo1=valorCampo1&nombreCampo2=valorCampo2&…` —sin separador al final—, con los valores
+# «eliminando los espacios al inicio y al final»; un campo sin valor va como `nombre=` y nada
+# detrás (que es el caso de `Huella` en el primer registro); la cadena se codifica en UTF-8; y la
+# huella se escribe «en sistema hexadecimal» y «en mayúsculas», con SHA-256.
+#
+# Y no se da por buena porque lo parezca: `test_huella.py` la pasa por los **dos ejemplos de registro
+# de alta publicados por la AEAT** en el apartado 6 de ese documento y tiene que reproducir sus dos
+# huellas carácter a carácter. Si se tocara el orden, el separador, el formato de la fecha, el de
+# los importes, la codificación o las mayúsculas, esa prueba dejaría de pasar.
+#
+# Un matiz del documento que conviene no descubrir tarde: en los campos numéricos la AEAT acepta
+# «indistintamente los valores con una o dos posiciones en los decimales, sin tener relevancia los
+# ceros a la derecha», o sea que `123.1` y `123.10` son los dos válidos **como entrada**. Aquí se
+# escriben siempre con dos decimales, que es una de las formas buenas y es la de los ejemplos; lo
+# que no se puede suponer es lo contrario: si algún día hubiera que comprobar la huella de un
+# registro hecho por OTRO sistema, habría que probar las dos formas, porque el mismo importe con
+# uno o con dos decimales da hashes distintos aunque los dos sean correctos.
 def _dos_decimales(cent: int) -> str:
     """Céntimos a «123.45». Con enteros, nunca con coma flotante: la huella de un importe mal
     redondeado es una huella distinta, y aquí un céntimo invalida el documento entero."""
@@ -174,8 +196,23 @@ def valores_de_huella(f: dict) -> list[tuple[str, str]]:
     )]
 
 
+def cadena_de(valores: list[tuple[str, str]]) -> str:
+    """Los ocho campos ya elegidos, montados como manda el documento: `clave=valor` unidos por `&`.
+
+    Va suelta de la factura a propósito, para poder pasarle los ejemplos de la AEAT tal cual vienen
+    publicados —con su NIF y su número de serie, que no son los de este local— y comprobar que el
+    cálculo reproduce sus huellas. Una fórmula fiscal que solo se compara consigo misma no está
+    comprobada.
+    """
+    return "&".join(f"{clave}={valor}" for clave, valor in valores)
+
+
+def huella_de_valores(valores: list[tuple[str, str]]) -> str:
+    return hashlib.sha256(cadena_de(valores).encode("utf-8")).hexdigest().upper()
+
+
 def cadena_de_huella(f: dict) -> str:
-    return "&".join(f"{clave}={valor}" for clave, valor in valores_de_huella(f))
+    return cadena_de(valores_de_huella(f))
 
 
 def huella_de(f: dict) -> str:
@@ -184,7 +221,7 @@ def huella_de(f: dict) -> str:
     Comparar esto con la columna `huella` es toda la verificación: si alguien cambió un importe, un
     tipo o una fecha, el recálculo deja de coincidir.
     """
-    return hashlib.sha256(cadena_de_huella(f).encode("utf-8")).hexdigest().upper()
+    return huella_de_valores(valores_de_huella(f))
 
 
 CAMPOS_CADENA = """id, serie, ejercicio, numero, tipo, iva_cent, total_cent, emitida_en,

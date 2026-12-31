@@ -31,6 +31,22 @@ def _facturacion():
     return facturacion
 
 
+def _sacar_de_cocina(pedido_id: int) -> None:
+    """Da por servidas las líneas del pedido, que ya está cobrado y facturado.
+
+    No es adorno: `/api/kds` mira el estado de la LÍNEA, no el del pedido, así que un pedido
+    cobrado cuyas líneas se quedaron en «enviada» sigue en la cola de cocina para siempre. Cada
+    factura de estas pruebas dejaba ahí una comanda, y la cola tiene tope (`TOPE_KDS`, 60): al
+    pasarse, una prueba de otro fichero deja de encontrar SU comanda y falla por algo que no es
+    suyo. Se arregla aquí, que es donde se ensucia.
+
+    Se escribe en la tabla porque el camino por la API —cocina avanza, sala entrega— son cuatro
+    peticiones por factura para dejar el mismo estado, y lo que se prueba aquí es la huella.
+    """
+    _db().q("UPDATE lineas_pedido SET estado='servida' WHERE pedido_id=%s AND estado<>'anulada'",
+            (pedido_id,))
+
+
 def _factura_nueva(cliente, camarero, encargado) -> dict:
     """Una factura de verdad: mesa, comanda, cobro y emisión por la ruta del TPV.
 
@@ -48,6 +64,7 @@ def _factura_nueva(cliente, camarero, encargado) -> dict:
     assert r.status_code == 200, r.text
     r = cliente.post(f"/api/pedidos/{pid}/factura", headers=encargado, json={})
     assert r.status_code == 201, r.text
+    _sacar_de_cocina(pid)
     return r.json()
 
 
@@ -58,6 +75,52 @@ def _fila(fid: int) -> dict:
 @pytest.fixture
 def dos_facturas(cliente, camarero, encargado):
     return _factura_nueva(cliente, camarero, encargado), _factura_nueva(cliente, camarero, encargado)
+
+
+# ─────────────── La fórmula, contra los ejemplos de la AEAT ───────────────
+# Los dos registros de alta publicados por la AEAT en «Detalle de las especificaciones técnicas para
+# generación de la huella o hash de los registros de facturación» (v0.1.2), con sus huellas. Son los
+# mismos con los que está validado el laboratorio de `docs/reto1`, y se han vuelto a comprobar
+# contra el PDF oficial de la AEAT (v0.1.2, 27/08/2024).
+#
+# Esta es la prueba que de verdad dice si la fórmula es la oficial: lleva un NIF, un número de serie
+# y unas fechas que no son de este local, así que no se puede aprobar por casualidad. Si se cambiara
+# el orden de los campos, el separador, el formato de los importes, el de la fecha, la codificación o
+# las mayúsculas del hexadecimal, dejaría de pasar.
+AEAT_1 = ([("IDEmisorFactura", "89890001K"), ("NumSerieFactura", "12345678/G33"),
+           ("FechaExpedicionFactura", "01-01-2024"), ("TipoFactura", "F1"),
+           ("CuotaTotal", "12.35"), ("ImporteTotal", "123.45"), ("Huella", ""),
+           ("FechaHoraHusoGenRegistro", "2024-01-01T19:20:30+01:00")],
+          "3C464DAF61ACB827C65FDA19F352A4E3BDC2C640E9E9FC4CC058073F38F12F60")
+
+AEAT_2 = ([("IDEmisorFactura", "89890001K"), ("NumSerieFactura", "12345679/G34"),
+           ("FechaExpedicionFactura", "01-01-2024"), ("TipoFactura", "F1"),
+           ("CuotaTotal", "12.35"), ("ImporteTotal", "123.45"), ("Huella", AEAT_1[1]),
+           ("FechaHoraHusoGenRegistro", "2024-01-01T19:20:35+01:00")],
+          "F7B94CFD8924EDFF273501B01EE5153E4CE8F259766F88CF6ACB8935802A2B97")
+
+
+@pytest.mark.parametrize("valores,esperada", [AEAT_1, AEAT_2])
+def test_la_formula_reproduce_los_ejemplos_de_la_aeat(valores, esperada):
+    assert _facturacion().huella_de_valores(valores) == esperada
+
+
+def test_el_segundo_ejemplo_encadena_con_el_primero():
+    """El segundo registro de la AEAT lleva como eslabón la huella del primero: eso es la cadena."""
+    f = _facturacion()
+    primera = f.huella_de_valores(AEAT_1[0])
+    assert dict(AEAT_2[0])["Huella"] == primera
+    assert f.huella_de_valores(AEAT_2[0]) == AEAT_2[1]
+
+
+def test_la_cadena_de_la_aeat_se_monta_como_dice_el_documento():
+    """`clave=valor` unidos por «&», sin separador al final y sin espacios de adorno."""
+    cadena = _facturacion().cadena_de(AEAT_1[0])
+    assert cadena == (
+        "IDEmisorFactura=89890001K&NumSerieFactura=12345678/G33"
+        "&FechaExpedicionFactura=01-01-2024&TipoFactura=F1&CuotaTotal=12.35"
+        "&ImporteTotal=123.45&Huella=&FechaHoraHusoGenRegistro=2024-01-01T19:20:30+01:00")
+    assert not cadena.endswith("&") and " " not in cadena
 
 
 # ─────────────── El sello ───────────────
@@ -118,6 +181,7 @@ def test_la_factura_completa_es_f1(cliente, camarero, encargado):
     f = cliente.post(f"/api/pedidos/{pid}/factura", headers=encargado,
                      json={"tipo": "completa", "cliente_nif": "B12345678",
                            "cliente_nombre": "Obras Ortiz SL"}).json()
+    _sacar_de_cocina(pid)
     assert "&TipoFactura=F1&" in _facturacion().cadena_de_huella(_fila(f["id"]))
 
 
