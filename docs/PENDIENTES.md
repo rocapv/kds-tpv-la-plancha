@@ -460,6 +460,27 @@ y sobre base ya migrada. Lo que queda:
   red de la prueba vigilase también lo interpolado, que hoy queda fuera a propósito. No bloquea nada
   mientras los idiomas sean dos y hermanos.
 
+## Anotado en la sexta ronda de revisión (31/12, noche)
+
+- **Dos entradas del catálogo de idiomas no casaban nunca en marcha, y las pruebas las daban por
+  buenas.** Eran las que llevaban `\n` dentro de la clave: `«¿Por qué? El cliente lo verá en su
+  teléfono.\n\n»` y `«¿Cómo paga?\n\n1 efectivo · 2 tarjeta · 3 bizum»`. El motivo es fino y vale la
+  pena dejarlo escrito porque puede repetirse: **la prueba compara el código fuente y el navegador
+  compara el texto**. En el fuente, `'\n'` son dos caracteres —barra y ene— y en el catálogo había
+  exactamente esos dos, así que casaban y la prueba se ponía verde; en marcha, `traducirTexto` recibe
+  un salto de línea de verdad, que no estaba en el catálogo, y devolvía la cadena sin traducir. Dos
+  traducciones al valenciano escritas y pagadas que no se veían jamás. Arreglado sacando los saltos
+  fuera de la cadena (`traducirTexto('¿Cómo paga?') + '\n\n' + …`) y vigilado con
+  `test_ninguna_clave_del_catalogo_lleva_una_secuencia_de_escape`.
+- **Quedan tres diálogos con el dato dentro de la frase, en pantallas todavía sin traducir**:
+  `js/arqueo.js` (el cierre del día), `js/plano.js` (el nombre de un elemento del plano) y
+  `usuarios.html` (el alta de empleado). No son un fallo hoy —esas pantallas están en castellano a
+  propósito, «enganchadas pero sin traducir»— pero **el día que se traduzcan hay que arreglarlos
+  primero**, porque un `confirm`/`prompt` no pasa por el documento y el observador del catálogo no
+  los alcanza: se quedarían en castellano en silencio, que es justo lo que pasaba en `kds.js`. La
+  prueba que lo vigila (`test_ningun_dialogo_arma_el_mensaje_con_texto_interpolado`) solo mira hoy
+  `tpv.js`, `kds.js` y `carta.html`; al traducir una pantalla, se añade a esa lista.
+
 ## Antes del primer despliegue de verdad (31/12/2026) — LEER
 
 Tres cosas que harán tropezar el primer `desplegar.sh` en Raspa, y ninguna es un fallo del código:

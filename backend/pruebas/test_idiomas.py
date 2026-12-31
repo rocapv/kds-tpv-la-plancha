@@ -31,10 +31,6 @@ def _cadenas(catalogo):
     return {k: v for k, v in catalogo.items() if not k.startswith("_")}
 
 
-def _sin_scripts(html: str) -> str:
-    return re.sub(r"<script.*?</script>", "", html, flags=re.S)
-
-
 def _normaliza(texto: str) -> str:
     """La misma clave canónica que usa `i18n.js`: recortada y con los blancos colapsados."""
     return re.sub(r"\s+", " ", str(texto)).strip()
@@ -53,7 +49,11 @@ _NO_ENTRAR = {"script", "style", "code", "pre"}
 # salen de medirlo hoy, con un margen por abajo; si al crecer una pantalla molestan, se suben.
 # Medido el 31/12/2026: tpv 45/28, kds 6/11, carta 33/15. Se deja un margen por abajo para que un
 # retoque normal no haga saltar la prueba, pero no tanto como para que quepa una red apagada.
-_SUELO_HTML = {"tpv": 40, "kds": 5, "carta": 28}
+#
+# `kds.html` va SIN margen, a 6, que es lo que mide: con seis cadenas, un suelo de 5 solo pilla la
+# red apagada del todo —justo el caso que menos falta hace vigilar— y deja pasar que el extractor
+# pierda cinco de las seis. Cuando el margen vale menos que lo que mide, no hay margen que poner.
+_SUELO_HTML = {"tpv": 40, "kds": 6, "carta": 28}
 _SUELO_JS = {"tpv": 24, "kds": 9, "carta": 12}
 
 
@@ -150,18 +150,21 @@ def test_no_hay_claves_muertas():
 ])
 def test_las_tres_pantallas_del_encargo_estan_traducidas(pantalla, imprescindibles):
     va = _cadenas(_catalogo("va"))
-    html = _sin_scripts(io.open(FRONT / f"{pantalla}.html", encoding="utf-8").read())
     for cadena in imprescindibles:
         assert cadena in va, f"«{cadena}» no está en el catálogo valenciano"
         assert va[cadena], f"«{cadena}» está vacía"
         # Y que la cadena siga existiendo en esa pantalla, no vaya a ser que se traduzca lo que ya
-        # no se usa mientras lo nuevo se queda fuera.
-        # Y que la cadena siga existiendo en esa pantalla, mirando también su JavaScript: unas
-        # pantallas lo tienen en `js/<nombre>.js` y otras dentro del propio HTML (`carta.html`).
+        # no se usa mientras lo nuevo se queda fuera. Se mira también su JavaScript: unas pantallas
+        # lo tienen en `js/<nombre>.js` y otras dentro del propio HTML (`carta.html`).
+        #
+        # Son DOS sitios y no tres: el HTML entero (`completo`) y el JavaScript suelto. Había una
+        # tercera rama, `cadena in html`, con `html = _sin_scripts(completo)`; como `html` es un
+        # trozo de `completo`, esa rama no podía aprobar nada que la otra no aprobara ya. Una
+        # aserción con una rama que no puede decidir nada es la que engaña al que la lee.
         suelto = FRONT / "js" / f"{pantalla}.js"
         en_el_js = io.open(suelto, encoding="utf-8").read() if suelto.is_file() else ""
         completo = io.open(FRONT / f"{pantalla}.html", encoding="utf-8").read()
-        assert cadena in html or cadena in en_el_js or cadena in completo, \
+        assert cadena in completo or cadena in en_el_js, \
             f"«{cadena}» ya no aparece en la pantalla {pantalla}"
 
 
@@ -244,8 +247,18 @@ _SUMIDEROS_JS = re.compile(r"(?:textContent|innerText|innerHTML|\.title|placehol
 # Los diálogos van aparte y con un patrón más estrecho: de ellos interesa SOLO el primer argumento,
 # que es el mensaje. Leer «hasta el punto y coma», como en una asignación, se trae lo que venga
 # detrás —`method: 'DELETE'` incluido— y acaba pidiendo que se traduzca un verbo HTTP.
+#
+# **Y las plantillas con acento grave también**, que es por donde se escapó el `confirm` de
+# `kds.js`. Dicho con precisión, porque la mitad importa: una plantilla SIN datos dentro ya la veía
+# la pasada de `_plantillas`, así que el acento grave aquí cierra el patrón pero no era el agujero;
+# el agujero era el `${...}`. Una plantilla interpolada se descarta a propósito en todas partes
+# —un catálogo de textos enteros no la puede casar— y para el texto de la pantalla eso está bien,
+# porque ahí el observador del documento todavía alcanza lo que no se interpola. En un `confirm` no:
+# **no pasa por el documento nunca**, así que descartarla es dejarla sin vigilancia de ninguna clase.
+# Eso lo mira `test_ningun_dialogo_arma_el_mensaje_con_texto_interpolado`, aquí abajo, que es la
+# prueba que de verdad habría cazado el `confirm` de `kds.js`.
 _DIALOGOS_JS = re.compile(r"\b(?:aviso|alert|confirm|prompt)\(\s*"
-                          r"('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")")
+                          r"('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*`)")
 _RUIDO_JS = re.compile(r"^/|\.(js|html|css|json)$|^--|^[a-zA-Z]+\.[a-zA-Z]+$|^[a-z]+\([^)]*\)$")
 _ES_CSS = re.compile(r"^[a-z-]+\s*:\s*[^;]*;?$|^[\d.]+(px|em|rem|%)$")
 _ES_IDENTIFICADOR = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -368,7 +381,9 @@ def _texto_visible_js(pantalla: str) -> set[str]:
                                r'|"([^"\\\n]*(?:\\.[^"\\\n]*)*)"', resto):
             bruto |= _texto_de_marcado(next(g for g in lit.groups() if g is not None))
     for m in _DIALOGOS_JS.finditer(codigo):
-        bruto.add(m.group(1)[1:-1])
+        # Por el hueco, para que una plantilla con `${...}` se descarte abajo como cualquier otra
+        # interpolada en vez de pedirse traducida entera, que sería pedir un imposible.
+        bruto.add(_sin_interpolaciones(m.group(1)[1:-1]))
 
     limpia = set()
     for t in bruto:
@@ -436,6 +451,67 @@ def test_el_catalogo_cubre_tambien_lo_que_pinta_el_javascript(pantalla):
     faltan = sorted(visible - set(_cadenas(_catalogo("es"))) - NO_SE_TRADUCEN)
     assert not faltan, (f"texto que pinta el JavaScript de {pantalla} y no está en el catálogo "
                         f"({len(faltan)}): {faltan}")
+
+
+# Un diálogo del navegador cuyo mensaje se arma con una plantilla interpolada. Se mira con una
+# expresión y no con el extractor a propósito: el extractor DESCARTA lo interpolado, que es
+# precisamente el motivo de que este caso no lo viera nadie.
+_DIALOGO_CON_DATOS = re.compile(r"\b(?:alert|confirm|prompt)\(\s*(`(?:[^`\\]|\\.)*`)")
+_LLAMADA_DE_DIALOGO = re.compile(r"\b(?:alert|confirm|prompt)\(")
+# Dónde se exige. Son las tres pantallas del encargo, las únicas traducidas; en las demás el
+# castellano es correcto hasta que se traduzcan (y entonces hay tres que arreglar, anotadas en
+# `PENDIENTES.md`: `arqueo.js`, `plano.js` y `usuarios.html`).
+_PANTALLAS_TRADUCIDAS = ("js/tpv.js", "js/kds.js", "carta.html")
+
+
+def test_ningun_dialogo_arma_el_mensaje_con_texto_interpolado():
+    """`confirm`, `prompt` y `alert` **no pasan por el documento**, así que el observador del
+    catálogo no los alcanza: su texto se traduce donde se escribe o no se traduce nunca.
+
+    Y si ese texto se arma con una plantilla interpolada, no hay manera: un catálogo de textos
+    enteros no puede casar «¿Anular el pedido #7 entero?», así que la cadena se queda en castellano
+    **en silencio y para siempre**. No es un olvido del catálogo, es un diálogo mal armado, y por eso
+    la salida no es traducir nada: es sacar el dato de la frase, como hace ahora `kds.js`
+    —`traducirTexto('¿Anular el pedido entero? …') + '\\n\\n#' + id`—.
+
+    Este es el caso que se escapó de verdad: el extractor descarta lo interpolado a propósito, el
+    observador no llega a un `confirm`, y entre las dos cosas esa frase no la vigilaba nadie.
+    """
+    culpables = []
+    vistas = 0
+    for nombre in _PANTALLAS_TRADUCIDAS:
+        codigo = _sin_comentarios(io.open(FRONT / nombre, encoding="utf-8").read())
+        vistas += len(_LLAMADA_DE_DIALOGO.findall(codigo))
+        for m in _DIALOGO_CON_DATOS.finditer(codigo):
+            if "${" in m.group(1):
+                culpables.append(f"{nombre}: {_normaliza(m.group(1))[:90]}")
+    # SUELO, por lo de siempre: sin él, el día que estos ficheros se renombren o el código se mueva,
+    # `assert not culpables` aprueba sin haber mirado una sola línea.
+    assert vistas >= 12, (f"solo se han visto {vistas} llamadas a confirm/prompt/alert en "
+                          f"{_PANTALLAS_TRADUCIDAS}: la prueba se ha quedado sin nada que mirar")
+    assert not culpables, ("diálogos con el dato dentro de la frase, que no se pueden traducir:\n  "
+                           + "\n  ".join(culpables))
+
+
+def test_ninguna_clave_del_catalogo_lleva_una_secuencia_de_escape():
+    """Una clave con `\\n` dentro **no puede casar nunca en marcha**, y además aprobaba las pruebas.
+
+    Estaban las dos: `«¿Por qué? El cliente lo verá en su teléfono.\\n\\n»` y `«¿Cómo paga?\\n\\n1
+    efectivo · 2 tarjeta · 3 bizum»`. El motivo de que pasaran desapercibidas es fino y conviene
+    dejarlo escrito: **las pruebas comparan el CÓDIGO FUENTE y el navegador compara el texto**. En el
+    fuente, `'…teléfono.\\n\\n'` son dos caracteres —barra y ene— y en el catálogo había exactamente
+    esos dos, así que casaba y la prueba se ponía verde; en marcha, el navegador le pasa a
+    `traducirTexto` un salto de línea de verdad, que no está en el catálogo, y la cadena volvía sin
+    traducir. Dos entradas del catálogo traducidas al valenciano que no se veían jamás.
+
+    Se arregla sacando los saltos fuera (`traducirTexto('¿Cómo paga?') + '\\n\\n' + …`), y se vigila
+    aquí para que no vuelva a entrar ninguna.
+    """
+    for codigo in IDIOMAS:
+        con_escape = sorted(k for k in _cadenas(_catalogo(codigo)) if "\\" in k)
+        assert not con_escape, (
+            f"claves de {codigo}.json con una secuencia de escape dentro, que no casan en marcha: "
+            f"{con_escape}")
 
 
 def test_las_cadenas_que_el_codigo_pide_al_catalogo_existen():

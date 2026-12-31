@@ -250,7 +250,13 @@ function crearTarjeta(c, esNueva) {
   art.querySelector('.deshacer').onclick = e => { e.stopPropagation(); retrocederComanda(c.pedido_id); };
   art.querySelector('.borrar').onclick = async e => {
     e.stopPropagation();
-    if (!confirm(`¿Anular el pedido #${c.pedido_id} entero? Desaparece de todas las pantallas.`)) return;
+    // El número de pedido va APARTE, no dentro de la frase. Dos motivos, y los dos son el mismo
+    // fallo que ya se arregló en `tpv.js`: el catálogo casa textos enteros, así que una frase con un
+    // `${...}` dentro no la puede traducir; y un `confirm` **no pasa nunca por el documento**, así
+    // que el observador del catálogo tampoco lo alcanza. O se pide aquí, o esta pantalla se queda en
+    // castellano para siempre y en silencio, que es justo lo que pasaba.
+    if (!confirm(traducirTexto('¿Anular el pedido entero? Desaparece de todas las pantallas.')
+                 + `\n\n#${c.pedido_id}`)) return;
     try { await api('/pedidos/' + c.pedido_id + '/anular', { method: 'POST' }); aviso('Pedido anulado', 'ok'); }
     catch (err) { aviso(err.message, 'error'); }
   };

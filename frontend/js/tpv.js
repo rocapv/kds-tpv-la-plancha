@@ -56,8 +56,12 @@ async function cargarSolicitudes() {
     } catch (e) { aviso(e.message, 'error'); }
   });
   $('#lista-solicitudes').querySelectorAll('[data-rechazar]').forEach(b => b.onclick = async () => {
-    const motivo = prompt(traducirTexto('¿Por qué? El cliente lo verá en su teléfono.\n\n')
-                         + 'Ej.: «no nos queda», «eso no se sirve en mesa»');
+    // Los DOS literales pasan por el catálogo. El segundo no es «lo interpolado»: es una cadena
+    // fija dentro de un `prompt`, y un `prompt` no pasa por el documento, así que si no se pide
+    // aquí no la traduce nadie. Van separados porque son dos frases —la pregunta y el ejemplo— y
+    // así cada una se traduce entera.
+    const motivo = prompt(traducirTexto('¿Por qué? El cliente lo verá en su teléfono.') + '\n\n'
+                         + traducirTexto('Ej.: «no nos queda», «eso no se sirve en mesa»'));
     if (motivo === null) return;
     await api(`/solicitudes/${b.dataset.rechazar}/rechazar`,
               { method: 'POST', body: { motivo: motivo.trim() || null } })
@@ -671,7 +675,12 @@ $('#g-cerrar').onclick = () => $('#d-grupo').close();
 
 /** Cobra a uno lo suyo. Si paga en efectivo se pregunta con cuánto, para dar el cambio. */
 async function cobrarAComensal(cid) {
-  const metodo = prompt(traducirTexto('¿Cómo paga?\n\n1 efectivo · 2 tarjeta · 3 bizum'), '2');
+  // Los saltos de línea van FUERA del texto que se le pide al catálogo. Ver la nota de
+  // `test_ninguna_clave_del_catalogo_lleva_una_secuencia_de_escape`: una clave con `\n` dentro
+  // nunca casaba en marcha, aunque la prueba la diera por buena, porque la prueba compara el
+  // CÓDIGO FUENTE (donde `\n` son dos caracteres) y el navegador compara el texto de verdad.
+  const metodo = prompt(traducirTexto('¿Cómo paga?') + '\n\n'
+                        + traducirTexto('1 efectivo · 2 tarjeta · 3 bizum'), '2');
   if (!metodo) return;
   const metodos = { 1: 'efectivo', 2: 'tarjeta', 3: 'bizum' };
   const elegido = metodos[metodo.trim()] || metodo.trim();
