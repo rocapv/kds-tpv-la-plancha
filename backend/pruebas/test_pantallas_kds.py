@@ -289,8 +289,9 @@ def test_el_latido_no_escribe_en_cada_peticion(cliente, camarero, monitor):
     _db().q("UPDATE kds_dispositivos SET visto_en = DATE_SUB(NOW(), INTERVAL 5 MINUTE) WHERE id=%s",
             (monitor["id"],))
     cliente.get("/api/kds", headers=monitor["cab"])
-    ahora = _db().q1("SELECT visto_en FROM kds_dispositivos WHERE id=%s",
-                     (monitor["id"],))["visto_en"]
-    assert ahora > primero or (ahora - primero).total_seconds() >= 0
+    # (Aquí había un `assert ahora > primero or (ahora - primero).total_seconds() >= 0`, que es
+    # `ahora >= primero` dicho dos veces: las dos ramas significan lo mismo. Exactamente el patrón
+    # de aserción ramificada que este mismo trabajo denuncia en otras pruebas. Fuera: lo que mide de
+    # verdad es la línea de abajo.)
     assert (_db().q1("SELECT TIMESTAMPDIFF(SECOND, visto_en, NOW()) AS s FROM kds_dispositivos "
                      "WHERE id=%s", (monitor["id"],))["s"]) < 60
