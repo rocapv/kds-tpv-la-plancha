@@ -10,10 +10,13 @@
 #   · 02_seed.sql    →  son datos de ejemplo; en un local de verdad no pintan nada.
 # La primera vez que corre, en una base que ya existe, se limita a APUNTAR lo que hay como ya
 # aplicado: si no, creería que tiene que instalar el sistema entero encima de él mismo.
+#
+# Qué base y por qué socket, en `deploy/entorno.sh`: aquí no hay ninguna ruta escrita a mano.
 set -euo pipefail
-DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-BD="${KDS_DB_NAME:-kds_tpv}"
-MARIADB=(mariadb --skip-ssl "$BD")
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/entorno.sh"
+DIR="$KDS_RAIZ"
+BD="$KDS_DB_NAME"
+MARIADB=("${KDS_MARIADB[@]}" "$BD")
 
 "${MARIADB[@]}" -e "CREATE TABLE IF NOT EXISTS migraciones (
   fichero   VARCHAR(120) NOT NULL PRIMARY KEY,

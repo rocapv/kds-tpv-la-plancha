@@ -1,13 +1,15 @@
 [Unit]
+#@ PLANTILLA: ver deploy/entorno.sh y deploy/instalar.sh.
 # MariaDB propia del usuario, para cuando no se tiene root en la máquina.
 # En una instalación normal se usa el MariaDB del sistema (deploy/00_crear_bd.sql)
-# y esta unidad no hace falta.
-Description=MariaDB de usuario para KDS+TPV
-Before=kds-tpv.service
+# y esta unidad no hace falta: entonces entorno.sh deja KDS_UNIDAD_BD vacía y el
+# servicio no depende de ella.
+Description=MariaDB de usuario para @NOMBRE@
+Before=@PREFIJO@-tpv.service
 
 [Service]
 Type=simple
-ExecStart=/usr/sbin/mariadbd --defaults-file=%h/.local/share/kds-mariadb/my.cnf
+ExecStart=/usr/sbin/mariadbd --defaults-file=@DB_DATOS@/my.cnf
 Restart=always
 RestartSec=3
 TimeoutStopSec=60

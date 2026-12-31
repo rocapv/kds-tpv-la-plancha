@@ -8,9 +8,14 @@
 # `__V__` literal, la URL de cada recurso no cambiaría NUNCA y el navegador se quedaría con el
 # JavaScript viejo para siempre (esa caché ya ha engañado a este proyecto tres veces en una
 # tarde). Por eso el sello se pone aquí, al publicar.
+#
+# El origen ya no es «el kds_tpv del home de roca»: es el frontal del árbol desde el que se llama
+# a este guion (deploy/entorno.sh), y el destino, el document root declarado allí. Así la misma
+# copia del repositorio se publica desde donde esté, sin suponer ni el usuario ni la ruta.
 set -euo pipefail
-ORIGEN="${1:-$HOME/kds_tpv/frontend}"
-DESTINO="${2:-/var/www/html}"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/entorno.sh"
+ORIGEN="${1:-$KDS_RAIZ/frontend}"
+DESTINO="${2:-$KDS_WEB_RAIZ}"
 SELLO="$(date +%Y%m%d%H%M%S)"
 
 [ -f "$ORIGEN/index.html" ] || { echo "ERROR: $ORIGEN no parece el frontal del KDS"; exit 1; }

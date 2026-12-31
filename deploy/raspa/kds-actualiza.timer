@@ -1,4 +1,5 @@
 [Unit]
+#@ PLANTILLA de unidad de SISTEMA: ver deploy/raspa/kds-tpv.service.
 Description=Mirar el repo del KDS cada pocos minutos
 
 [Timer]
@@ -7,7 +8,7 @@ Description=Mirar el repo del KDS cada pocos minutos
 OnBootSec=2min
 OnUnitActiveSec=5min
 AccuracySec=30s
-Unit=kds-actualiza.service
+Unit=@PREFIJO@-actualiza.service
 
 [Install]
 WantedBy=timers.target

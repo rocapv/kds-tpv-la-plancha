@@ -1,20 +1,26 @@
 [Unit]
-Description=KDS + TPV Cantina Vesta-9 (FastAPI, HTTPS)
+#@ PLANTILLA: las marcas @algo@ las sustituye `deploy/instalar.sh` con los valores de
+#@ `deploy/entorno.sh`. Este fichero no se copia tal cual a systemd.
+Description=@NOMBRE@ (FastAPI, HTTPS)
 After=network-online.target
-Requires=kds-mariadb.service
-After=kds-mariadb.service
+@DEP_BD@
 
 [Service]
-WorkingDirectory=@DIR@/backend
-Environment=KDS_DB_USER=roca
-# La BD es la MariaDB de usuario que arranca kds-mariadb.service, no la del sistema.
-Environment=KDS_DB_SOCKET=%h/.local/share/kds-mariadb/kds.sock
+WorkingDirectory=@RAIZ@/backend
+Environment=KDS_DB_USER=@DB_USER@
+Environment=KDS_DB_NAME=@DB_NAME@
+# La BD puede ser la MariaDB de usuario que arranca @PREFIJO@-mariadb.service o la del sistema:
+# lo decide el socket, y quien lo decide es entorno.sh, no este fichero.
+Environment=KDS_DB_SOCKET=@DB_SOCKET@
 # Escucha SOLO en la IP de la red local: ni siquiera abre el puerto en otras interfaces.
-# systemd sustituye ${KDS_BIND}; cámbialo aquí si la máquina cambia de IP.
-Environment=KDS_BIND=@IP@
+# systemd sustituye ${KDS_BIND}; si la máquina cambia de IP se reinstala, no se edita aquí.
+Environment=KDS_BIND=@BIND@
 # Redes que el servicio atiende (segunda capa, dentro de la aplicación).
-Environment=KDS_REDES=127.0.0.0/8,@RED@
-ExecStart=@DIR@/backend/.venv/bin/uvicorn app.main:app --host ${KDS_BIND} --port 8443 --ssl-keyfile %h/.local/share/kds-tpv/certs/key.pem --ssl-certfile %h/.local/share/kds-tpv/certs/cert.pem
+Environment=KDS_REDES=@REDES@
+# Se sirve fullchain.pem, no cert.pem: la tableta tiene instalada la CA, pero el eslabón de en
+# medio lo manda el servidor. `deploy/certificado.sh` se encarga de que ese fichero exista
+# siempre, también en una instalación que venga del autofirmado de antes.
+ExecStart=@VENV@/bin/uvicorn app.main:app --host ${KDS_BIND} --port @PUERTO_HTTPS@ --ssl-keyfile @CERT_DIR@/key.pem --ssl-certfile @CERT_DIR@/fullchain.pem
 Restart=always
 RestartSec=3
 

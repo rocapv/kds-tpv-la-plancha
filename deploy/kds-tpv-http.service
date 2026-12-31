@@ -1,14 +1,15 @@
 [Unit]
-Description=KDS + TPV: redireccion de HTTP a HTTPS
+#@ PLANTILLA: ver deploy/entorno.sh y deploy/instalar.sh.
+Description=@NOMBRE@: redireccion de HTTP a HTTPS
 After=network-online.target
 
 [Service]
-WorkingDirectory=@DIR@/backend
-# Este proceso NO sirve la aplicacion: solo responde 301 hacia https://<host>:8443
-Environment=KDS_SOLO_REDIRECCION=8443
-Environment=KDS_BIND=@IP@
-Environment=KDS_REDES=127.0.0.0/8,@RED@
-ExecStart=@DIR@/backend/.venv/bin/uvicorn app.redirector:app --host ${KDS_BIND} --port 8090
+WorkingDirectory=@RAIZ@/backend
+# Este proceso NO sirve la aplicacion: solo responde 301 hacia https://<host>:@PUERTO_HTTPS@
+Environment=KDS_SOLO_REDIRECCION=@PUERTO_HTTPS@
+Environment=KDS_BIND=@BIND@
+Environment=KDS_REDES=@REDES@
+ExecStart=@VENV@/bin/uvicorn app.redirector:app --host ${KDS_BIND} --port @PUERTO_HTTP@
 Restart=always
 RestartSec=3
 
