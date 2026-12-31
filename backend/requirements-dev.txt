@@ -5,3 +5,7 @@ httpx==0.27.*
 # esas pruebas FALLAN. Antes se saltaban en silencio con `pytest.importorskip` y la suite salía en
 # verde igual, que es justo la prueba de adorno que no sirve de nada.
 lxml==5.*
+# Para validar el flujo de integración continua (mejora 18). Va declarado y el import es a pelo,
+# por la misma lección que `lxml`: un `importorskip` haría desaparecer esas pruebas en silencio en
+# cualquier máquina que no lo tenga, y en Raspa está en los paquetes del sistema por casualidad.
+pyyaml==6.*

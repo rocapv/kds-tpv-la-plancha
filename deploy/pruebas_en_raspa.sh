@@ -35,8 +35,14 @@ cd "$RAIZ"
 # Va también el frontend: la aplicación monta esas carpetas como ficheros estáticos y sin
 # ellas ni siquiera arranca para las pruebas. Y `deploy/`, porque hay pruebas que comprueban
 # los guiones de instalación y de certificado.
-tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy |
-  ssh raspa "rm -rf ~/$REMOTO/backend ~/$REMOTO/frontend ~/$REMOTO/deploy && mkdir -p ~/$REMOTO && tar xf - -C ~/$REMOTO"
+#
+# Desde la mejora 18 van además `.github` y `.gitignore`: hay pruebas que comprueban el flujo de
+# integración continua y que la marca de resultados no se commitea. **Lo que se prueba tiene que
+# viajar**; si no, esas pruebas se saltarían o fallarían aquí por no encontrar el fichero, que es
+# el peor de los dos mundos.
+tar cf - --exclude=__pycache__ --exclude=.pytest_cache backend frontend deploy .github .gitignore |
+  ssh raspa "rm -rf ~/$REMOTO/backend ~/$REMOTO/frontend ~/$REMOTO/deploy ~/$REMOTO/.github &&
+             mkdir -p ~/$REMOTO && tar xf - -C ~/$REMOTO"
 
 # Entorno de pruebas propio, que hereda los paquetes del SISTEMA y añade lo que declaran los dos
 # ficheros de requisitos. Así no se toca el Python del sistema de Raspa.

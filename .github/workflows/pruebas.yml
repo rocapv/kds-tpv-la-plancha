@@ -1,0 +1,64 @@
+# Integración continua: las pruebas en cada subida (mejora 18).
+#
+# Hasta aquí las casi quinientas pruebas solo se ejecutaban a mano, en Raspa, cuando alguien se
+# acordaba. Eso tiene dos consecuencias y las dos se han visto en este proyecto: se sube algo roto
+# sin enterarse, y el que revisa no puede comprobar un resultado sin montarse el entorno entero.
+#
+# Lo que hace falta para que esto funcione, y por qué está así:
+#
+#   · **MariaDB de verdad, no un contenedor de servicio.** `conftest.py` habla con la base por un
+#     SOCKET UNIX, no por TCP: un contenedor de servicio de GitHub expone un puerto y no un socket,
+#     así que haría falta cambiar las pruebas para el servidor de integración. Antes que eso, se
+#     instala MariaDB en la propia máquina del flujo, que además es lo mismo que hay en Raspa.
+#   · **El usuario del sistema del flujo, autenticado por socket.** `db.py` coge el usuario de
+#     `KDS_DB_USER`; en el flujo ese usuario es `runner`, que es con el que corre todo. Así el
+#     cliente `mariadb` de `conftest.py` y PyMySQL entran los dos por el mismo sitio y sin
+#     contraseña, igual que en Raspa.
+#   · **`PYTHONNOUSERSITE=1`**, por lo mismo que en `deploy/pruebas_en_raspa.sh`: si la suite puede
+#     tirar de paquetes que no están declarados, el verde no significa nada.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONNOUSERSITE: "1"
+      KDS_DB_USER: runner
+      KDS_DB_SOCKET: /run/mysqld/mysqld.sock
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: MariaDB
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mariadb-server mariadb-client
+          sudo systemctl start mariadb
+          # El usuario del flujo entra por socket y sin contraseña, como en Raspa. Los permisos se
+          # acotan a las bases de pruebas: si una prueba se equivoca de nombre, falla en vez de
+          # tocar otra cosa (esa acotación ya existe en Raspa y ha cazado un fallo real).
+          sudo mariadb -e "CREATE USER IF NOT EXISTS 'runner'@'localhost' IDENTIFIED VIA unix_socket;
+                           GRANT ALL PRIVILEGES ON \`kds\_tpv\_test%\`.* TO 'runner'@'localhost';
+                           FLUSH PRIVILEGES;"
+          mariadb --socket=/run/mysqld/mysqld.sock -e "SELECT VERSION()"
+
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: Pruebas
+        working-directory: backend
+        run: python -m pytest
+
+      - name: Guiones de despliegue
+        run: bash -n deploy/*.sh deploy/raspa/*.sh

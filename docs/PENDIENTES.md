@@ -401,6 +401,24 @@ revocación. Lo que queda:
   Cerrar también la página no añade seguridad —lo que importa son los datos— pero sí evitaría la
   confusión de ver una pantalla vacía sin saber por qué.
 
+**Integración continua (mejora 18).** El flujo está escrito y la puerta del despliegue, probada de
+arriba abajo con un `gh` de mentira. Pero hay que decir lo que no está:
+
+- **El flujo no se ha ejecutado nunca de verdad.** Para eso hay que subir, y este trabajo no sube
+  nada. Lo que se ha comprobado es que es YAML válido, que los pasos llaman a los comandos de verdad
+  del proyecto y que no le falta ninguna de las piezas que la suite necesita para arrancar: MariaDB
+  instalada en la propia máquina (no un contenedor de servicio, porque `conftest.py` habla por
+  socket UNIX y no por TCP), el usuario del sistema autenticado por socket, los dos ficheros de
+  requisitos y `PYTHONNOUSERSITE`. **La primera ejecución de verdad hay que mirarla**, y lo más
+  probable es que haga falta un ajuste en el paso de MariaDB.
+- **La puerta necesita saber a qué repositorio preguntar**: `KDS_CI_REPO` y o bien `gh` con sesión o
+  bien `KDS_CI_TOKEN`. Sin eso, `ci_estado.sh` contesta `desconocido` y `desplegar.sh` se niega, que
+  es lo correcto —ante la duda no se despliega— pero significa que **el primer despliegue tras esto
+  fallará** en cualquier máquina donde no se haya configurado. Para un local sin internet está
+  `KDS_SIN_CI=1`, que salta la puerta diciéndolo por pantalla.
+- La suite tarda un cuarto de hora en Raspa; en el flujo irá más rápido, pero conviene vigilar el
+  gasto si el repositorio es privado.
+
 ## Medido, no supuesto (31/12/2026)
 
 Dos cosas que se señalaron como sospechosas y que había que **medir antes de tocar**. Se midieron.
