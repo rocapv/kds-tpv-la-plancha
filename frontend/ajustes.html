@@ -41,6 +41,23 @@
     </div>
     <p class="tenue">Marca en cada pantalla que secciones muestra. Sin ninguna marcada = pase (lo ve todo).</p>
   </div>
+
+  <!-- Identidad de los MONITORES (mejora 17). Ojo con la diferencia respecto al bloque de arriba:
+       aquello son perfiles —que secciones enseña «el pase» o «la plancha»— y esto son los aparatos.
+       Un perfil puede estar en tres monitores. -->
+  <h2>Cocina &middot; monitores emparejados</h2>
+  <div class="caja">
+    <table id="t-monitores" class="fichas"></table>
+    <div class="fila">
+      <input id="m-nombre" placeholder="La de la plancha" maxlength="40" style="flex:1">
+      <select id="m-perfil" style="width:12em"></select>
+      <button id="m-alta" class="primario">Emparejar monitor</button>
+    </div>
+    <p class="tenue">El testigo se ensena <b>una sola vez</b>, al emparejar: se graba en esa pantalla
+      y a partir de ahi entra sin PIN. Si se pierde, se revoca y se empareja otra vez; no hay forma
+      de volver a verlo, y es a proposito.</p>
+    <p class="tenue" id="m-exige"></p>
+  </div>
 </main>
 <script src="/js/comun.js?v=__V__"></script>
 <script src="/js/i18n.js?v=__V__"></script>
@@ -48,6 +65,53 @@
 <script>
 // Toda clave de la tabla `ajustes` tiene aquí su nombre en cristiano. Una clave sin etiqueta
 // sale tal cual (`idempotencia_dias`) y nadie sabe qué es ni si puede tocarla.
+// ── Monitores emparejados (mejora 17) ──
+async function pintarMonitores() {
+  const d = await api('/kds/monitores');
+  const perfiles = await api('/kds-pantallas');
+  $('#m-perfil').innerHTML = '<option value="">Pase entero</option>' +
+    perfiles.filter(p => p.activa)
+            .map(p => `<option value="${esc(p.clave)}">${esc(p.nombre)}</option>`).join('');
+  $('#m-exige').innerHTML = d.exige_testigo
+    ? '<b>Exigiendo testigo:</b> una pantalla sin emparejar no ve comandas.'
+    : 'Ahora mismo <b>no es obligatorio</b>: una sesion normal tambien ve las comandas. '
+      + 'Enciendelo en <code>kds_exige_testigo</code> cuando todos los monitores esten emparejados '
+      + 'y comprobados; antes no, porque dejarias la cocina a ciegas.';
+  $('#t-monitores').innerHTML = d.pantallas.length ? `
+    <tr><th>Monitor</th><th>Perfil</th><th>Ultimo latido</th><th></th></tr>` +
+    d.pantallas.map(m => `<tr class="${m.revocado_en ? 'baja' : ''}">
+      <td>${esc(m.nombre)}</td>
+      <td>${esc(m.perfil || 'pase entero')}</td>
+      <td>${m.revocado_en ? '<span class="estado">revocada</span>'
+            : m.viva ? '<span class="estado lista">viva</span>'
+            : m.visto_en ? `<span class="estado preparando">sin latido</span>`
+            : '<span class="tenue">nunca ha entrado</span>'}</td>
+      <td class="num">${m.revocado_en ? '' : `<button data-revocar="${m.id}" class="mal">Revocar</button>`}</td>
+    </tr>`).join('') : '<tr><td class="tenue">Ningun monitor emparejado.</td></tr>';
+
+  $('#t-monitores').querySelectorAll('[data-revocar]').forEach(b => b.onclick = async () => {
+    if (!confirm('Revocar este monitor? Dejara de ver comandas en cuanto pida la siguiente.')) return;
+    await api(`/kds/monitores/${b.dataset.revocar}`, { method: 'DELETE' });
+    aviso('Monitor revocado', 'ok');
+    pintarMonitores();
+  });
+}
+
+$('#m-alta').onclick = async () => {
+  const nombre = $('#m-nombre').value.trim();
+  if (nombre.length < 2) return aviso('Pon un nombre que diga cual es', 'error');
+  try {
+    const d = await api('/kds/monitores', { method: 'POST',
+      body: { nombre, perfil: $('#m-perfil').value || null } });
+    $('#m-nombre').value = '';
+    // El testigo se ensena aqui y no vuelve: se da hecha la direccion con la que se graba, porque
+    // copiar 64 caracteres a mano en una tableta es como se equivoca la gente.
+    prompt('Abre esta direccion UNA VEZ en esa pantalla. No se vuelve a ensenar:',
+           `${location.origin}/kds.html?testigo=${d.secreto}`);
+    pintarMonitores();
+  } catch (e) { aviso(e.message, 'error'); }
+};
+
 const ETIQUETAS = {
   local_nombre: 'Nombre del local', local_nif: 'NIF', local_direccion: 'Dirección',
   local_telefono: 'Teléfono', fondo_caja_cent: 'Fondo de caja sugerido (céntimos)', iva_pct: 'IVA (%)',
@@ -164,6 +228,7 @@ $('#p-alta').onclick = async () => {
 exigirSesion(['encargado']).then(() => {
   conectarWS(ev => { if (ev.tipo === 'cocina_config') cargarCocina(); });
   cargar();
+  pintarMonitores();
   cargarCocina();
 });
 </script>

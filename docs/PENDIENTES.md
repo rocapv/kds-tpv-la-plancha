@@ -379,6 +379,28 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Bloque 5: lo que queda fuera (31/12/2026, mejoras 17 y 18)
+
+**Pantallas de cocina emparejadas (mejora 17).** Hecho el emparejamiento, el alta desde ajustes y la
+revocación. Lo que queda:
+
+- **El interruptor `kds_exige_testigo` viene apagado**, y encenderlo es el último paso de la
+  instalación, no el primero: con él encendido una pantalla sin emparejar deja de ver comandas, así
+  que encenderlo antes de haber dado de alta los monitores deja la cocina a ciegas en mitad de un
+  servicio. El orden es dar de alta, grabar el testigo, comprobar que ven las comandas y entonces
+  encender. **Mientras está apagado el testigo ya funciona** —una pantalla con testigo entra sin
+  PIN, que es la mitad útil— y lo único que no hace es ser obligatorio. En el local que hay en
+  marcha está sin encender: hay que hacerlo a mano cuando se puedan emparejar los monitores.
+- **El testigo se graba a mano**, abriendo una dirección una vez en esa pantalla. Las pantallas de
+  mesa (`21_mesa_qr.sql`) tienen un emparejamiento por código de un solo uso, que es bastante mejor:
+  se podría reusar aquí y que la pantalla pidiera su testigo sola la primera vez.
+- **El testigo vive en el almacenamiento del navegador.** Si alguien le borra los datos al navegador
+  de esa tableta, hay que volver a grabarlo. Para una pantalla atornillada a la pared no es grave,
+  pero conviene saberlo antes de que pase un domingo por la noche.
+- **La página `/kds.html` se sigue sirviendo a cualquiera**; lo que está cerrado son las comandas.
+  Cerrar también la página no añade seguridad —lo que importa son los datos— pero sí evitaría la
+  confusión de ver una pantalla vacía sin saber por qué.
+
 ## Medido, no supuesto (31/12/2026)
 
 Dos cosas que se señalaron como sospechosas y que había que **medir antes de tocar**. Se midieron.
@@ -489,8 +511,11 @@ abre ni da error— y se pierde una tarde buscándolo en otro sitio.
 testigo, cualquiera en la red del local puede leer la cuenta de todas las mesas, no solo la del
 monitor que tiene delante. Es real, y se deja a propósito: es exactamente la misma postura que la
 pantalla de recogida, que ya existía, y atarlo a un testigo por pantalla es el diseño de la
-**mejora 17** (pantallas de mesa con su secreto). Cuando se haga la 17, este endpoint pasa a pedir
-el testigo de la pantalla en vez del identificador de la mesa.
+**mejora 17**. Con la 17 ya hecha, **el mecanismo existe y esto es ahora trabajo de una tarde**:
+`kds_dispositivos` y `pantallas_kds.de_secreto` hacen exactamente esto para las pantallas de cocina,
+y lo que falta es una tabla hermana —o un campo `mesa_id` en esa misma— para que el monitor de la
+barra traiga su testigo y el endpoint deje de aceptar un identificador de mesa a pelo. No se toca
+ahora porque no estaba en el encargo y porque cambia una ruta pública que ya está en uso.
 
 **Y la pantalla enseña una sola mesa.** Enseña la que diga la dirección
 (`/mostrador.html?mesa=3`). Para una barra con varias mesas haría falta o un monitor por mesa o que

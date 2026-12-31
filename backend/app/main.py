@@ -20,7 +20,7 @@ from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
 from . import alertas as alertas_op   # `alertas` a secas choca con una variable de `sala()`
-from . import auditoria, comanda, gestoria, intentos, modificadores, parque
+from . import auditoria, comanda, gestoria, intentos, modificadores, pantallas_kds, parque
 from . import pasarela
 from . import rutas_seguridad
 from .db import conn, q, q1
@@ -36,6 +36,7 @@ app.include_router(pasarela.router)             # /api/pasarela: cobro con tarje
 app.include_router(modificadores.router)        # modificadores de la carta (mejora 5)
 app.include_router(comanda.router)              # /api/impresion: comanda en papel (mejora 6)
 app.include_router(comanda.router_caja)         # /api/caja: cajón portamonedas (mejora 7)
+app.include_router(pantallas_kds.router)        # pantallas de cocina emparejadas (mejora 17)
 FRONT = Path(__file__).resolve().parents[2] / "frontend"
 def estaciones_validas() -> tuple[str, ...]:
     """Las secciones de cocina viven en la tabla `estaciones` (ver 09_estaciones.sql): abrir un
@@ -700,12 +701,23 @@ TOPE_RECOGIDA = 24    # números que caben en el tablón de la sala sin encoger 
 
 @app.get("/api/kds")
 def kds(estacion: str | None = None, pantalla: str | None = None, limite: int = TOPE_KDS,
-        u: dict = Depends(usuario)):
+        quien: dict = Depends(pantallas_kds.pantalla_o_sesion)):
     """Comandas activas agrupadas por pedido. Sin secciones = vista de pase (todas).
 
     Devuelve como mucho `limite` comandas, las más antiguas primero, y en `esperando` cuántas
     se han quedado fuera.
+
+    **Quién puede verlas** (mejora 17): un dispositivo emparejado con su testigo, o una persona con
+    sesión. Antes bastaba con cualquier sesión abierta, lo que significaba dos cosas malas a la vez:
+    quien consiguiera un PIN veía las comandas desde cualquier sitio de la red, y la pantalla de la
+    plancha necesitaba que alguien tecleara un PIN en ella cada vez que se reiniciaba —así que
+    acababa con una sesión eterna o con el PIN en un papel pegado al marco—.
+
+    Si el dispositivo trae perfil y no se ha pedido uno por la dirección, manda el suyo: la pantalla
+    de la plancha enseña la plancha sin que haya que decírselo en cada recarga.
     """
+    if quien.get("pantalla") and quien["pantalla"]["perfil"] and not (estacion or pantalla):
+        pantalla = quien["pantalla"]["perfil"]
     claves = claves_de_pantalla(estacion, pantalla)
     filtro, args = filtro_estaciones(claves, "l.estacion")
     tope = max(1, min(limite, 500))

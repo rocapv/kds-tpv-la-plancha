@@ -1,3 +1,28 @@
+// ── Identidad de esta pantalla (mejora 17) ──
+// El testigo se graba una vez, al montar el monitor, y a partir de ahí esta pantalla entra sin PIN
+// y sin sesión: es lo que evita que alguien tenga que teclear un PIN en la pared cada vez que se
+// reinicia, que es como se acaba con el PIN en un papel pegado al marco.
+//
+// Se puede grabar de dos maneras: pegándolo en la dirección una sola vez
+// (`/kds.html?testigo=<64 hex>`, que lo guarda y se quita de la barra para que no quede en el
+// historial) o desde la consola. Lo lee `comun.js` y lo manda en cada petición.
+const GUARDADO_TESTIGO = 'kds_testigo';
+
+function tokenPantallaKds() {
+  try { return localStorage.getItem(GUARDADO_TESTIGO) || null; } catch { return null; }
+}
+
+(function grabarTestigoDeLaDireccion() {
+  const url = new URL(location.href);
+  const puesto = (url.searchParams.get('testigo') || '').trim();
+  if (!/^[0-9a-f]{64}$/.test(puesto)) return;
+  try { localStorage.setItem(GUARDADO_TESTIGO, puesto); } catch { /* sin almacenamiento, no se graba */ }
+  // Fuera de la barra de direcciones: un testigo en el historial del navegador es un testigo
+  // copiable por cualquiera que se siente delante.
+  url.searchParams.delete('testigo');
+  history.replaceState(null, '', url.pathname + (url.search || '') + url.hash);
+})();
+
 // KDS: pantalla de cocina por estación.
 //   · clic en una línea        → la avanza un paso
 //   · clic derecho / mantener  → la devuelve un paso

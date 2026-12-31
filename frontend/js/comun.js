@@ -44,6 +44,11 @@ async function apiRed(ruta, opciones = {}) {
   // dos cosas distintas. Las cabeceras que traiga quien llama se suman, no sustituyen.
   const v = typeof tokenVisita === 'function' ? tokenVisita() : null;
   if (v) cabeceras['X-Visita'] = v;
+  // Y la pantalla de cocina, igual: el monitor de la plancha se identifica como APARATO, sin PIN
+  // y sin sesión (mejora 17). Es la pantalla la que define `tokenPantallaKds`; aquí no se sabe
+  // nada de ella, igual que no se sabe nada de la visita.
+  const pk = typeof tokenPantallaKds === 'function' ? tokenPantallaKds() : null;
+  if (pk) cabeceras['X-Pantalla-Kds'] = pk;
   Object.assign(cabeceras, opciones.headers || {});
   let r;
   esperando(+1);
