@@ -7,7 +7,8 @@ apunta lo que quita dinero de la cuenta o cambia quién manda:
   · deshacer un cobro o borrar un movimiento del cajón,
   · cambiar un precio de la carta,
   · cambiar el rol o el escalafón de alguien,
-  · dar de baja un producto o un empleado.
+  · dar de baja un producto o un empleado,
+  · y, desde la mejora 4, los frenos y bloqueos del acceso.
 
 **Quién** sale de la sesión, nunca del cuerpo de la petición: `apuntar()` recibe el `u` que
 devuelve `auth.usuario()`, con su empleado y su IP ya dentro.
@@ -31,6 +32,8 @@ PRECIO_CAMBIADO = "precio_cambiado"
 ROL_CAMBIADO = "rol_cambiado"
 PRODUCTO_BAJA = "producto_baja"
 EMPLEADO_BAJA = "empleado_baja"
+ACCESO_FRENADO = "acceso_frenado"
+ACCESO_BLOQUEADO = "acceso_bloqueado"
 
 # Lo que entiende la pantalla. El castellano va aquí y no en el JavaScript para que el filtro y la
 # lista hablen del mismo catálogo.
@@ -43,6 +46,8 @@ NOMBRES = {
     ROL_CAMBIADO: "Rol o escalafón cambiado",
     PRODUCTO_BAJA: "Producto dado de baja",
     EMPLEADO_BAJA: "Empleado dado de baja",
+    ACCESO_FRENADO: "Entrada frenada por fallos",
+    ACCESO_BLOQUEADO: "Entrada bloqueada",
 }
 
 _TOPE_TEXTO = 255

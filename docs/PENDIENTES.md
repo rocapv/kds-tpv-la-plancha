@@ -27,9 +27,17 @@ aquí abajo.
 de intentos**. En el primer minuto de exposición los registros ya recogieron sondas automáticas
 pidiendo `/api/.env`, `/api/config` y `/api/settings`. Pendiente, por orden:
 
-1. Freno al `POST /api/login`: espera creciente y bloqueo temporal por IP. **Sigue pendiente**, y
-   ahora se puede calibrar con datos: el registro del punto 2 dice cuántos fallos hace de verdad
-   el personal antes de acertar.
+1. ~~Freno al `POST /api/login`: espera creciente y bloqueo temporal por IP.~~ — **hecho el
+   31/12/2026**: `31_freno_acceso.sql` (umbrales en `ajustes`), el freno en `app/intentos.py` y
+   `GET /api/seguridad/freno`. Cinco fallos seguidos empiezan a frenar (la espera dobla hasta un
+   minuto) y doce bloquean un cuarto de hora, por dirección **y** por empleado; acertar borra la
+   cuenta. La espera se niega con 429 y `Retry-After`, no se duerme, para no regalar un trabajador
+   del servidor por cada intento. Queda en la auditoría de la mejora 2.
+   - **El precio de esto, dicho claro**: con bloqueo por empleado, quien sepa el número de alguien
+     puede dejarlo fuera un cuarto de hora fallándole doce veces la contraseña. Es el inconveniente
+     conocido de cualquier bloqueo de cuenta y se asume a cambio de que no se pueda probar a
+     ciegas; **el PIN de barra sigue entrando mientras no se ataque a esa persona en concreto**.
+     Si algún día molesta en servicio, lo que se toca es `freno_bloqueo_fallos`, no el mecanismo.
 2. ~~Registro de intentos fallidos~~ — **hecho el 30/09**: `24_intentos_login.sql` (`empleado_intentos`,
    se guardan 30 días), `app/intentos.py`, `GET /api/seguridad/intentos` y la pestaña «Intentos de
    entrada» en `usuarios.html`: fallos por dirección, si vienen de la red del local o de internet,

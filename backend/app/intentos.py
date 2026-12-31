@@ -1,11 +1,19 @@
-"""Registro de entradas del personal: quién intenta entrar, desde dónde y cuántas veces.
+"""Registro de entradas del personal y freno al acceso.
 
-`home.pr1.es` está abierto a internet y la puerta es un PIN de cuatro cifras. Esto no frena a
-nadie —eso vendrá después—: sirve para que el encargado VEA qué está pasando antes de decidir cómo
-frenarlo. Se apunta cada entrada, buena o mala, pero nunca lo que se tecleó (ver 24_intentos_login.sql).
+`home.pr1.es` está abierto a internet y la puerta es un PIN de cuatro cifras. Primero se puso el
+registro (24_intentos_login.sql), para que el encargado VIERA qué estaba pasando antes de decidir
+cómo frenarlo; ahora, con esos datos, está el freno (31_freno_acceso.sql). Se apunta cada entrada,
+buena o mala, pero nunca lo que se tecleó.
+
+El freno vive aquí y no en `auth.py` porque se calcula con la misma tabla que el registro: los
+fallos seguidos **son** las filas de `empleado_intentos`. No hay un contador aparte que pueda
+desincronizarse, ni estado en memoria que se pierda al reiniciar el servicio.
 """
 from ipaddress import ip_address
 
+from fastapi import HTTPException
+
+from . import auditoria
 from .db import q, q1
 
 
@@ -24,6 +32,172 @@ def apuntar(ip: str | None, via: str, ok: bool, empleado_id: int | None = None,
       (ip, via, ok, empleado_id, (agente or "")[:120] or None))
     q("DELETE FROM empleado_intentos WHERE cuando < NOW() - INTERVAL %s DAY",   # limpieza perezosa
       (_dias_de_registro(),))
+
+
+# ─────────────── El freno (31_freno_acceso.sql) ───────────────
+# Una sola frase, palabra por palabra la misma para todos los casos. Si el mensaje cambiara según
+# si el empleado existe, o según si frena la dirección o la persona, el propio freno sería el
+# oráculo que dice qué números de empleado están dados de alta.
+FRENADO = "Demasiados intentos seguidos. Vuelve a probar dentro de {segundos} s."
+
+POR_DEFECTO = {"freno_fallos": 5, "freno_espera_s": 2, "freno_espera_max_s": 60,
+               "freno_bloqueo_fallos": 12, "freno_bloqueo_min": 15, "freno_ventana_min": 60}
+
+
+def ajustes_del_freno() -> dict:
+    """Los umbrales, que son ajustes y no constantes: se calibran con el registro de intentos."""
+    puestos = {f["clave"]: f["valor"] for f in
+               q("SELECT clave, valor FROM ajustes WHERE clave LIKE 'freno_%'")}
+    cfg = {}
+    for clave, defecto in POR_DEFECTO.items():
+        try:
+            cfg[clave] = max(1, int(puestos.get(clave, defecto)))
+        except (TypeError, ValueError):
+            cfg[clave] = defecto
+    return cfg
+
+
+def fallos_seguidos(ip: str | None = None, empleado_id: int | None = None,
+                    ventana: int | None = None) -> dict:
+    """Fallos **desde la última entrada buena** del mismo sujeto, y hace cuánto fue el último.
+
+    Que se cuenten solo los posteriores al último acierto es lo que evita frenar al personal: la
+    camarera que se equivoca tres veces a lo largo del turno acierta en medio, y la cuenta vuelve a
+    cero. Un atacante, por definición, no acierta.
+
+    El «hace cuánto» lo calcula el servidor de base de datos (`TIMESTAMPDIFF ... NOW()`) y no
+    Python: las dos horas son la misma máquina hoy, pero comparar un reloj con el otro es la clase
+    de detalle que un día deja el freno abierto o pegado.
+    """
+    # La ventana se puede pasar ya leída: quien pregunta por las dos cuentas (dirección y empleado)
+    # en la misma petición no tiene por qué leer los ajustes dos veces.
+    if ventana is None:
+        ventana = ajustes_del_freno()["freno_ventana_min"]
+    if empleado_id is not None:
+        donde, valor = "empleado_id <=> %s", empleado_id
+    else:
+        donde, valor = "ip <=> %s", ip
+    fila = q1(f"""SELECT COUNT(*) AS fallos,
+                         COALESCE(TIMESTAMPDIFF(SECOND, MAX(cuando), NOW()), 0) AS hace
+                  FROM empleado_intentos
+                  WHERE NOT ok AND {donde}
+                    AND cuando >= NOW() - INTERVAL %s MINUTE
+                    AND id > COALESCE((SELECT MAX(id) FROM empleado_intentos
+                                        WHERE ok AND {donde}), 0)""",
+              (valor, ventana, valor))
+    return {"fallos": int(fila["fallos"]), "hace": int(fila["hace"])}
+
+
+def _espera_de(fallos: int, cfg: dict) -> int:
+    """Segundos que hay que esperar tras `fallos` seguidos. Dobla con cada fallo, con tope."""
+    if fallos < cfg["freno_fallos"]:
+        return 0
+    if fallos >= cfg["freno_bloqueo_fallos"]:
+        return cfg["freno_bloqueo_min"] * 60
+    crecida = cfg["freno_espera_s"] * 2 ** (fallos - cfg["freno_fallos"])
+    return min(crecida, cfg["freno_espera_max_s"])
+
+
+def _freno_de(cuenta: dict, quien: str, cfg: dict) -> dict | None:
+    quedan = _espera_de(cuenta["fallos"], cfg) - cuenta["hace"]
+    if quedan <= 0:
+        return None
+    return {"segundos": int(quedan), "fallos": cuenta["fallos"], "sujeto": quien,
+            "clase": "bloqueo" if cuenta["fallos"] >= cfg["freno_bloqueo_fallos"] else "espera"}
+
+
+def freno_de_empleado(empleado_id: int) -> dict | None:
+    """Solo la cuenta del empleado, sin mirar de dónde viene la petición.
+
+    Frena el ataque repartido entre muchas direcciones contra una persona concreta, y es también lo
+    que impide saltarse el bloqueo entrando con el PIN. La cuenta se lleva con el número que se
+    **tecleó**, exista o no: si solo se contaran los que existen, el freno distinguiría unos de
+    otros y sería él mismo la lista de empleados dados de alta.
+    """
+    cfg = ajustes_del_freno()
+    return _freno_de(fallos_seguidos(empleado_id=empleado_id, ventana=cfg["freno_ventana_min"]),
+                     "empleado", cfg)
+
+
+def freno(ip: str | None, empleado_id: int | None = None) -> dict | None:
+    """¿Hay que negar este intento? Devuelve cuánto falta, o None si puede pasar.
+
+    Se miran dos cuentas separadas —la de la dirección y la del empleado— y manda la peor: de nada
+    serviría bloquear a una persona si la máquina que la ataca sigue pudiendo probar, ni al revés.
+    """
+    cfg = ajustes_del_freno()
+    ventana = cfg["freno_ventana_min"]
+    candidatos = [_freno_de(fallos_seguidos(ip=ip, ventana=ventana), "ip", cfg)]
+    if empleado_id is not None:
+        candidatos.append(_freno_de(fallos_seguidos(empleado_id=empleado_id, ventana=ventana),
+                                    "empleado", cfg))
+    vivos = [c for c in candidatos if c]
+    return max(vivos, key=lambda c: c["segundos"]) if vivos else None
+
+
+def cortado(f: dict) -> HTTPException:
+    """La respuesta 429 con su `Retry-After`, montada en un solo sitio.
+
+    Devuelve la excepción en vez de lanzarla para que en quien la usa se vea el `raise`: una
+    función que corta por dentro deja al lector creyendo que el código sigue.
+    """
+    return HTTPException(429, FRENADO.format(segundos=f["segundos"]),
+                         headers={"Retry-After": str(f["segundos"])})
+
+
+def exigir_paso(ip: str | None, empleado_id: int | None = None) -> None:
+    """Corta con 429 si toca esperar. Se llama ANTES de mirar el PIN o la contraseña.
+
+    Antes y no después a propósito: si la comprobación fuera después, acertar y fallar tardarían
+    cosas distintas y el 429 solo aparecería a veces.
+
+    La espera se **niega**, no se duerme: un `sleep` dejaría un trabajador del servidor ocupado por
+    cada intento, que es justo lo que busca quien ataca. Con `Retry-After` el cliente honrado sabe
+    cuándo volver y el deshonesto no puede ir más rápido igualmente.
+    """
+    f = freno(ip, empleado_id)
+    if f:
+        raise cortado(f)
+
+
+def apuntar_el_frenazo(ip: str | None, empleado_id: int | None = None) -> None:
+    """Deja en la auditoría el momento en que empieza la espera y el momento del bloqueo.
+
+    Se apunta **en el salto**, no en cada intento negado: durante un ataque de mil intentos lo que
+    hay que poder leer es «a las 03:14 esta dirección quedó bloqueada», no mil líneas iguales que
+    tapen todo lo demás del día.
+    """
+    cfg = ajustes_del_freno()
+    for quien, clave in (("ip", None), ("empleado", empleado_id)):
+        if quien == "empleado" and empleado_id is None:
+            continue
+        cuenta = (fallos_seguidos(ip=ip, ventana=cfg["freno_ventana_min"]) if quien == "ip"
+                  else fallos_seguidos(empleado_id=clave, ventana=cfg["freno_ventana_min"]))
+        fallos = cuenta["fallos"]
+        if fallos == cfg["freno_bloqueo_fallos"]:
+            auditoria.apuntar(None, auditoria.ACCESO_BLOQUEADO, "login",
+                              antes=f"{fallos} fallos seguidos",
+                              despues=f"bloqueado {cfg['freno_bloqueo_min']} min",
+                              detalle=f"por {quien}", empleado_id=empleado_id, ip=ip)
+        elif fallos == cfg["freno_fallos"]:
+            auditoria.apuntar(None, auditoria.ACCESO_FRENADO, "login",
+                              antes=f"{fallos} fallos seguidos",
+                              despues=f"espera de {_espera_de(fallos, cfg)} s",
+                              detalle=f"por {quien}", empleado_id=empleado_id, ip=ip)
+
+
+def estado_del_freno() -> dict:
+    """Con qué números trabaja el freno y a quién está frenando ahora mismo."""
+    cfg = ajustes_del_freno()
+    frenadas = []
+    for f in q("""SELECT ip, MAX(cuando) AS ultimo FROM empleado_intentos
+                  WHERE NOT ok AND cuando >= NOW() - INTERVAL %s MINUTE
+                  GROUP BY ip ORDER BY MAX(cuando) DESC LIMIT 50""",
+               (cfg["freno_ventana_min"],)):
+        estado = freno(f["ip"])
+        if estado:
+            frenadas.append({"ip": f["ip"], "origen": origen(f["ip"]), **estado})
+    return {"ajustes": cfg, "frenadas": frenadas}
 
 
 def origen(ip: str | None) -> str:

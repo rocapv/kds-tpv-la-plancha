@@ -347,13 +347,24 @@ def login(d: Login, request: Request, user_agent: str | None = Header(None)):
     if not con_clave and not d.pin:
         raise HTTPException(422, "Hace falta el PIN, o el número de empleado con su contraseña")
     via = "contrasena" if con_clave else "pin"
+    # El freno (31_freno_acceso.sql) va ANTES de mirar el PIN o la contraseña: si fuera después,
+    # acertar y fallar tardarían cosas distintas y el 429 solo saldría a veces.
+    intentos.exigir_paso(ip, d.empleado_id if con_clave else None)
     try:
         s = (abrir_sesion(None, user_agent, d.empleado_id, d.contrasena) if con_clave
              else abrir_sesion(d.pin, user_agent))
     except HTTPException as e:
         if e.status_code == 401:
             intentos.apuntar(ip, via, False, d.empleado_id if con_clave else None, user_agent)
+            intentos.apuntar_el_frenazo(ip, d.empleado_id if con_clave else None)
         raise
+    # Un PIN bueno tampoco salta el bloqueo de ESA persona. Con el PIN no se sabe de quién es hasta
+    # haberlo comprobado, así que se mira aquí; si está bloqueada, la sesión recién abierta se
+    # cierra en el acto y el token no llega a salir del servidor.
+    frenado = intentos.freno_de_empleado(s["id"])
+    if frenado:
+        cerrar_sesion(s["token"])
+        raise intentos.cortado(frenado)
     intentos.apuntar(ip, via, True, s["id"], user_agent)
     return s
 

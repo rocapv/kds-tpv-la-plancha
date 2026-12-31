@@ -38,6 +38,21 @@ def clave_correcta(clave: str, guardada: str | None) -> bool:
     return secrets.compare_digest(calculado, resumen)
 
 
+_PEGA: str | None = None
+
+
+def _clave_de_pega() -> str:
+    """Resumen contra el que comparar cuando no hay con qué: ni empleado, ni contraseña guardada.
+
+    Se calcula una vez por proceso (200.000 vueltas, unas décimas) y nunca acierta nadie, porque la
+    contraseña de la que sale es aleatoria y no la conoce ni este código.
+    """
+    global _PEGA
+    if _PEGA is None:
+        _PEGA = cifrar_clave(secrets.token_urlsafe(24))
+    return _PEGA
+
+
 def escalafon_de(clave: str | None) -> dict:
     """Nivel y permisos de gestión del escalafón.
 
@@ -64,7 +79,13 @@ def abrir_sesion(pin: str, agente: str | None, empleado_id: int | None = None,
     y número de empleado + contraseña, que es lo que usa quien entra a la gestión."""
     if contrasena is not None:
         e = q1("SELECT id, nombre, rol, contrasena FROM empleados WHERE id=%s AND activo", (empleado_id,))
-        if not e or not clave_correcta(contrasena, e["contrasena"]):
+        # El pbkdf2 se calcula SIEMPRE, exista el empleado o no y tenga contraseña o no. Si se
+        # ahorrara, responder «ese número no existe» tardaría una milésima y «esa contraseña no es»
+        # un décimo de segundo, y entonces el reloj diría qué números están dados de alta: justo lo
+        # que el freno de 31_freno_acceso.sql se cuida de no decir. Se compara contra un resumen de
+        # pega, que no coincide con nada porque su contraseña es aleatoria.
+        correcta = clave_correcta(contrasena, (e or {}).get("contrasena") or _clave_de_pega())
+        if not e or not correcta:
             raise HTTPException(401, "Número de empleado o contraseña incorrectos")
         e.pop("contrasena", None)
     else:

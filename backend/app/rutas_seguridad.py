@@ -16,7 +16,7 @@ el `include_router` va en `main.py` justo después de crear la aplicación, y no
 """
 from fastapi import APIRouter, Depends
 
-from . import auditoria, facturacion
+from . import auditoria, facturacion, intentos
 from .auth import exige
 
 router = APIRouter(prefix="/api", tags=["seguridad"])
@@ -43,3 +43,13 @@ def ver_auditoria(fecha: str | None = None, empleado_id: int | None = None,
     disparador, para que nadie pueda quitar sus propias huellas ni desde el cliente de MariaDB.
     """
     return auditoria.consultar(fecha, empleado_id, accion, limite)
+
+
+@router.get("/seguridad/freno")
+def ver_freno(u: dict = Depends(exige("encargado"))):
+    """Cómo está puesto el freno del acceso y a quién está frenando ahora mismo.
+
+    Los umbrales son ajustes porque se calibran con datos (ver `31_freno_acceso.sql`), así que el
+    encargado tiene que poder ver con qué números está trabajando sin abrir la base de datos.
+    """
+    return intentos.estado_del_freno()
