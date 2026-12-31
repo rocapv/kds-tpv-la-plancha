@@ -60,7 +60,7 @@ async function pintarPantallas() {
   // se ejecutan DESPUÉS de que el catálogo haya hecho su pasada, así que pisaban el `<title>` y el
   // `<h1>` ya traducidos con texto en castellano. Era un caso feo: había una prueba en verde
   // diciendo que el título se traducía, y en esta pantalla no se traducía.
-  const t = x => (typeof traducirTexto === 'function' ? traducirTexto(x) : x);
+  const t = traducirTexto;      // `i18n.js` carga antes que esto en las cuatro pantallas
   const titulo = actual ? actual.nombre
                         : (estacion ? estacion.split(',').join(' + ') : t('Pase (todas)'));
   $('#titulo').textContent = t('KDS') + ' · ' + titulo;
@@ -96,7 +96,8 @@ async function avanzarLinea(lid) {
 async function retrocederLinea(lid) {
   try {
     const r = await api('/lineas/' + lid, { method: 'PATCH', body: { estado: 'anterior' } });
-    aviso('Deshecho: vuelve a «' + r.estado + '»', 'info');
+    // Concatenada, así que el observador del catálogo no la casaría entera: se pide el trozo fijo.
+    aviso(traducirTexto('Deshecho: vuelve a «') + r.estado + '»', 'info');
   } catch (e) { aviso(e.message, 'error'); }
 }
 

@@ -127,7 +127,7 @@ $('#p-sugerir').onclick = () => {
   $('#p-precio').value = ((Math.ceil(bruto / 100) * 100 - 5) / 100).toFixed(2);
 };
 $('#b-precios').onclick = async () => {
-  if (!confirm('Poner precio a los productos que esten a cero, calculado desde su inventario?')) return;
+  if (!confirm(traducirTexto('Poner precio a los productos que esten a cero, calculado desde su inventario?'))) return;
   const r = await api('/carta/precios', { method: 'POST' });
   aviso(`${r.cambiados} de ${r.revisados} productos con precio nuevo`, 'ok');
   cargar();
@@ -176,7 +176,7 @@ async function cargar() {
   pulsar('[data-mods]', b => abrirMods(+b.dataset.mods,
                                        todos.find(p => p.id == b.dataset.mods).nombre));
   pulsar('[data-agotar]', async b => { await api('/productos/' + b.dataset.agotar, { method: 'PATCH', body: { disponible: b.dataset.val === '1' } }); cargar(); });
-  pulsar('[data-baja]', async b => { if (confirm('¿Quitar este producto de la carta?')) { await api('/productos/' + b.dataset.baja, { method: 'DELETE' }); cargar(); } });
+  pulsar('[data-baja]', async b => { if (confirm(traducirTexto('¿Quitar este producto de la carta?'))) { await api('/productos/' + b.dataset.baja, { method: 'DELETE' }); cargar(); } });
   pulsar('[data-alta]', async b => { await api('/productos/' + b.dataset.alta, { method: 'PATCH', body: { activo: true } }); cargar(); });
   pulsar('[data-editcat]', b => abrirCat(cats.find(c => c.id == b.dataset.editcat)));
   pulsar('[data-vercat]', async b => {
@@ -273,18 +273,18 @@ async function pintarMods() {
     } catch (e) { aviso(e.message, 'error'); }
   });
   $('#m-grupos').querySelectorAll('[data-opcion]').forEach(b => b.onclick = async () => {
-    const puesto = prompt('Precio del modificador en euros (0 = sin coste, negativo = descuento):',
+    const puesto = prompt(traducirTexto('Precio del modificador en euros (0 = sin coste, negativo = descuento):'),
                           (b.dataset.cent / 100).toFixed(2));
     if (puesto === null) return;
     try { await api(`/modificadores/${b.dataset.opcion}`, { method: 'PATCH', body: { precio_cent: aCentimos(puesto) } }); await pintarMods(); }
     catch (e) { aviso(e.message, 'error'); }
   });
   $('#m-grupos').querySelectorAll('[data-baja-op]').forEach(b => b.onclick = async () => {
-    if (!confirm('Quitar esta opcion de la carta? Lo ya vendido con ella se conserva.')) return;
+    if (!confirm(traducirTexto('Quitar esta opcion de la carta? Lo ya vendido con ella se conserva.'))) return;
     await api(`/modificadores/${b.dataset.bajaOp}`, { method: 'DELETE' }); await pintarMods();
   });
   $('#m-grupos').querySelectorAll('[data-baja-grupo]').forEach(b => b.onclick = async () => {
-    if (!confirm('Quitar el grupo entero? Lo ya vendido con el se conserva.')) return;
+    if (!confirm(traducirTexto('Quitar el grupo entero? Lo ya vendido con el se conserva.'))) return;
     await api(`/modificador-grupos/${b.dataset.bajaGrupo}`, { method: 'DELETE' });
     await pintarMods(); cargar();
   });

@@ -47,6 +47,16 @@ _ATRIBUTOS_QUE_SE_LEEN = ("title", "placeholder", "aria-label")
 _NO_ENTRAR = {"script", "style", "code", "pre"}
 
 
+# Cuántas cadenas tiene que ver el extractor como mínimo en cada sitio. Son el SUELO de las pruebas
+# de cobertura: sin ellos, `assert not faltan` aprueba cuando el extractor no ve nada, y la red se
+# apagaría sola el día que el HTML cambie de forma o el JavaScript se mueva de fichero. Los números
+# salen de medirlo hoy, con un margen por abajo; si al crecer una pantalla molestan, se suben.
+# Medido el 31/12/2026: tpv 45/28, kds 6/11, carta 33/15. Se deja un margen por abajo para que un
+# retoque normal no haga saltar la prueba, pero no tanto como para que quepa una red apagada.
+_SUELO_HTML = {"tpv": 40, "kds": 5, "carta": 28}
+_SUELO_JS = {"tpv": 24, "kds": 9, "carta": 12}
+
+
 def _texto_visible(pantalla: str) -> set[str]:
     """Todo lo que se lee en esa pantalla: nodos de texto y atributos que el navegador enseña.
 
@@ -225,7 +235,17 @@ def test_las_pantallas_cargan_el_catalogo(cliente):
 #   · Y no es un analizador de JavaScript. Quita los comentarios para no pedir que se traduzca
 #     «appendChild», cuenta las llaves para no destrozar las plantillas anidadas, y descarta rutas
 #     de API, nombres de fichero, CSS y palabras sueltas en minúscula (nombres de clase).
+# A la pantalla se llega por más sitios que una asignación: `aviso()` mete un `<div>` en el
+# documento —así que el observador del catálogo SÍ lo traduce, si la cadena está— y `confirm`,
+# `prompt` y `alert` no pasan por el documento nunca, así que su texto tiene que pedirse al catálogo
+# en el propio sitio. Las cuatro estaban fuera de la red: 25 cadenas visibles sin vigilancia, entre
+# ellas «Comanda enviada a cocina» y «¿Anular el pedido completo?».
 _SUMIDEROS_JS = re.compile(r"(?:textContent|innerText|innerHTML|\.title|placeholder|ariaLabel)\s*=\s*")
+# Los diálogos van aparte y con un patrón más estrecho: de ellos interesa SOLO el primer argumento,
+# que es el mensaje. Leer «hasta el punto y coma», como en una asignación, se trae lo que venga
+# detrás —`method: 'DELETE'` incluido— y acaba pidiendo que se traduzca un verbo HTTP.
+_DIALOGOS_JS = re.compile(r"\b(?:aviso|alert|confirm|prompt)\(\s*"
+                          r"('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")")
 _RUIDO_JS = re.compile(r"^/|\.(js|html|css|json)$|^--|^[a-zA-Z]+\.[a-zA-Z]+$|^[a-z]+\([^)]*\)$")
 _ES_CSS = re.compile(r"^[a-z-]+\s*:\s*[^;]*;?$|^[\d.]+(px|em|rem|%)$")
 _ES_IDENTIFICADOR = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -303,8 +323,13 @@ def _texto_de_marcado(trozo: str) -> set[str]:
         return {limpio}
     try:
         arbol = lxml.html.fragment_fromstring(limpio, create_parent="div")
-    except Exception:
-        return set()
+    except Exception as e:
+        # NO se descarta en silencio. Hoy no salta en ninguna de las 94 plantillas de las tres
+        # pantallas, así que es latente; el día que salte se llevaría por delante las cadenas de esa
+        # plantilla y la red se apagaría un poco sin que nadie lo notara, que es justo el patrón que
+        # más daño ha hecho en este proyecto.
+        raise AssertionError(f"no se ha podido leer una plantilla como marcado: {e}\n"
+                             f"{limpio[:200]}") from e
     salida = set()
     for el in arbol.iter():
         if not isinstance(el.tag, str):
@@ -342,6 +367,8 @@ def _texto_visible_js(pantalla: str) -> set[str]:
         for lit in re.finditer(r"'([^'\\\n]*(?:\\.[^'\\\n]*)*)'"
                                r'|"([^"\\\n]*(?:\\.[^"\\\n]*)*)"', resto):
             bruto |= _texto_de_marcado(next(g for g in lit.groups() if g is not None))
+    for m in _DIALOGOS_JS.finditer(codigo):
+        bruto.add(m.group(1)[1:-1])
 
     limpia = set()
     for t in bruto:
@@ -373,9 +400,15 @@ def test_el_catalogo_cubre_todo_el_texto_visible_de_las_tres_pantallas(pantalla)
     NO_SE_TRADUCEN = {
         "Cantina Vesta-9",          # el nombre del local, que no se traduce en ningún idioma
     }
-    faltan = sorted(_texto_visible(pantalla)
-                    - set(_cadenas(_catalogo("es")))
-                    - NO_SE_TRADUCEN)
+    visible = _texto_visible(pantalla)
+    # SUELO. `assert not faltan` aprueba con el conjunto vacío: si mañana el extractor deja de casar
+    # —porque el HTML cambia de forma o los `<script>` se mueven— la red se apagaría sola y la suite
+    # seguiría en verde. Es el patrón que más daño ha hecho aquí, así que se fija cuánto tiene que
+    # ver como mínimo. Si este número molesta al crecer la pantalla, se sube; si baja de golpe, algo
+    # se ha roto en el extractor y hay que mirarlo antes de tocar el número.
+    assert len(visible) >= _SUELO_HTML[pantalla], (
+        f"el extractor solo ve {len(visible)} cadenas en {pantalla}.html: la red se ha apagado")
+    faltan = sorted(visible - set(_cadenas(_catalogo("es"))) - NO_SE_TRADUCEN)
     assert not faltan, (f"texto visible de {pantalla}.html que no está en el catálogo "
                         f"({len(faltan)}): {faltan}")
 
@@ -396,9 +429,11 @@ def test_el_catalogo_cubre_tambien_lo_que_pinta_el_javascript(pantalla):
     NO_SE_TRADUCEN = {
         "Cantina Vesta-9",      # el nombre del local
     }
-    faltan = sorted(_texto_visible_js(pantalla)
-                    - set(_cadenas(_catalogo("es")))
-                    - NO_SE_TRADUCEN)
+    visible = _texto_visible_js(pantalla)
+    assert len(visible) >= _SUELO_JS[pantalla], (
+        f"el extractor solo ve {len(visible)} cadenas en el JavaScript de {pantalla}: la red se ha "
+        f"apagado (¿se ha movido el código a otro fichero?)")
+    faltan = sorted(visible - set(_cadenas(_catalogo("es"))) - NO_SE_TRADUCEN)
     assert not faltan, (f"texto que pinta el JavaScript de {pantalla} y no está en el catálogo "
                         f"({len(faltan)}): {faltan}")
 
@@ -447,5 +482,7 @@ def test_el_titulo_de_la_pestana_tambien_se_traduce():
         texto = _sin_comentarios(io.open(suelto, encoding="utf-8").read())
         for m in re.finditer(r"document\.title\s*=\s*([^;\n]+)", texto):
             linea = m.group(1)
-            assert "traducirTexto" in linea or "t(" in linea, \
+            # `traducirTexto` o el alias `t(...)` de `kds.js`, pero no «cualquier función acabada
+            # en t»: `format(`, `get(` y `print(` satisfacían el `"t(" in linea` de antes.
+            assert "traducirTexto" in linea or re.search(r"(?<![A-Za-z_])t\(", linea), \
                 f"{suelto.name} pisa el título sin pasar por el catálogo: {linea.strip()}"

@@ -56,7 +56,7 @@ async function cargarSolicitudes() {
     } catch (e) { aviso(e.message, 'error'); }
   });
   $('#lista-solicitudes').querySelectorAll('[data-rechazar]').forEach(b => b.onclick = async () => {
-    const motivo = prompt('¿Por qué? El cliente lo verá en su teléfono.\n\n'
+    const motivo = prompt(traducirTexto('¿Por qué? El cliente lo verá en su teléfono.\n\n')
                          + 'Ej.: «no nos queda», «eso no se sirve en mesa»');
     if (motivo === null) return;
     await api(`/solicitudes/${b.dataset.rechazar}/rechazar`,
@@ -335,7 +335,7 @@ $('#b-enviar').onclick = async () => {
   pintarTicket();
 };
 $('#b-anular').onclick = async () => {
-  if (!confirm('¿Anular el pedido completo?')) return;
+  if (!confirm(traducirTexto('¿Anular el pedido completo?'))) return;
   await api(`/pedidos/${pedido.id}/anular`, { method: 'POST' });
   pedido = null; pintarTicket(); verMesas();
 };
@@ -624,7 +624,7 @@ async function cargarGrupo() {
 
   const recargar = () => cargarGrupo();
   $('#g-rejilla').querySelectorAll('[data-sentar]').forEach(b => b.onclick = async () => {
-    const nombre = prompt('¿Quién se sienta ahí? (puedes dejarlo en blanco)');
+    const nombre = prompt(traducirTexto('¿Quién se sienta ahí? (puedes dejarlo en blanco)'));
     if (nombre === null) return;
     await api(`/pedidos/${pedido.id}/grupo`, { method: 'POST',
       body: { sitio: +b.dataset.sentar, nombre: nombre.trim() || null } })
@@ -637,14 +637,14 @@ async function cargarGrupo() {
     recargar();
   });
   $('#g-rejilla').querySelectorAll('[data-renombrar]').forEach(b => b.onclick = async () => {
-    const nombre = prompt('Nombre');
+    const nombre = prompt(traducirTexto('Nombre'));
     if (nombre === null) return;
     await api(`/grupo/${b.dataset.renombrar}`, { method: 'PATCH', body: { nombre: nombre.trim() || null } })
       .catch(e => aviso(e.message, 'error'));
     recargar();
   });
   $('#g-rejilla').querySelectorAll('[data-levantar]').forEach(b => b.onclick = async () => {
-    if (!confirm('¿Se ha ido? Lo que pidió pasa a ser de la mesa.')) return;
+    if (!confirm(traducirTexto('¿Se ha ido? Lo que pidió pasa a ser de la mesa.'))) return;
     await api(`/grupo/${b.dataset.levantar}`, { method: 'DELETE' }).catch(e => aviso(e.message, 'error'));
     grupoElegido = null;
     recargar();
@@ -671,20 +671,20 @@ $('#g-cerrar').onclick = () => $('#d-grupo').close();
 
 /** Cobra a uno lo suyo. Si paga en efectivo se pregunta con cuánto, para dar el cambio. */
 async function cobrarAComensal(cid) {
-  const metodo = prompt('¿Cómo paga?\n\n1 efectivo · 2 tarjeta · 3 bizum', '2');
+  const metodo = prompt(traducirTexto('¿Cómo paga?\n\n1 efectivo · 2 tarjeta · 3 bizum'), '2');
   if (!metodo) return;
   const metodos = { 1: 'efectivo', 2: 'tarjeta', 3: 'bizum' };
   const elegido = metodos[metodo.trim()] || metodo.trim();
   const cuerpo = { metodo: elegido };
   if (elegido === 'efectivo') {
-    const con = prompt('¿Con cuánto paga? (en euros, vacío = justo)');
+    const con = prompt(traducirTexto('¿Con cuánto paga? (en euros, vacío = justo)'));
     if (con === null) return;
     if (con.trim()) cuerpo.entregado_cent = Math.round(parseFloat(con.replace(',', '.')) * 100);
   }
   try {
     const r = await api(`/pedidos/${pedido.id}/grupo/${cid}/cobrar`, { method: 'POST', body: cuerpo });
     aviso(`Cobrado ${euro(r.importe_cent)} a ${r.concepto}`, 'ok');
-    if (confirm('¿Enseñar su ticket?')) verTicketDePago(r.pago_id);
+    if (confirm(traducirTexto('¿Enseñar su ticket?'))) verTicketDePago(r.pago_id);
     pedido = await api(`/pedidos/${pedido.id}`).catch(() => pedido);
     if (pedido.estado !== 'abierto') { $('#d-grupo').close(); verMesas(); return; }
     cargarGrupo();

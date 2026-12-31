@@ -88,16 +88,12 @@ function traduceNodo(nodo) {
     if (puesto !== nodo.nodeValue) nodo.nodeValue = puesto;
     return;
   }
-  if (nodo.nodeType !== Node.ELEMENT_NODE) return;
-  // Un `<code>` o un `<script>` no se traducen por dentro, pero **lo que viene detrás sí se lee**:
-  // en el DOM ese texto es un nodo hermano, no hijo, así que saltarse el elemento entero no se lo
-  // salta. Antes se devolvía aquí y el texto de detrás se quedaba sin traducir sin motivo.
-  if (NO_ENTRAR.has(nodo.tagName)) {
-    if (nodo.nextSibling && nodo.nextSibling.nodeType === Node.TEXT_NODE) {
-      traduceNodo(nodo.nextSibling);
-    }
-    return;
-  }
+  // Un `<code>` o un `<script>` no se traducen por dentro. Lo que viene DETRÁS sí se traduce, y no
+  // hace falta hacer nada para eso: en el DOM ese texto es un nodo hermano, así que el recorrido del
+  // padre ya lo alcanza. (Aquí hubo un rato una llamada «para arreglarlo» que no arreglaba nada,
+  // solo lo traducía dos veces. Lo que sí hacía falta era mirar el `.tail` en el EXTRACTOR de la
+  // prueba, que es otro código y otro problema.)
+  if (nodo.nodeType !== Node.ELEMENT_NODE || NO_ENTRAR.has(nodo.tagName)) return;
   for (const atributo of ATRIBUTOS) {
     const valor = nodo.getAttribute?.(atributo);
     if (valor) {
