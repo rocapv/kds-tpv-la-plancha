@@ -126,6 +126,18 @@ def validar(producto_id: int, elegidos: list[int] | None) -> tuple[int, list[dic
     return extra, filas
 
 
+def exige_elegir(producto_id: int) -> bool:
+    """¿Este producto tiene algún grupo con `minimo >= 1`? Sin levantar nada.
+
+    Hace falta aparte de `exigir_que_no_haga_falta_elegir` porque hay un camino que **no puede
+    lanzar**: la comanda anticipada de una reserva la suelta un vigilante que envuelve su barrido
+    en un `except Exception: pass`, así que una excepción ahí no rechaza la línea, se come el resto
+    del barrido de ese minuto y vuelve a pasar al siguiente, para siempre. Ese camino pregunta con
+    esto, se salta la línea y avisa a la sala.
+    """
+    return any(g["minimo"] >= 1 for g in de_productos([producto_id]).get(producto_id, []))
+
+
 def exigir_que_no_haga_falta_elegir(producto_ids, donde: str) -> None:
     """Para los caminos que crean líneas SIN poder preguntar por los modificadores.
 

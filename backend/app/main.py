@@ -2912,6 +2912,10 @@ async def _a_cocina(mesa_id: int, lineas: list[dict], empleado_id: int, cliente:
                     visita_id: int | None, dispositivo: str | None = None,
                     alias: str | None = None) -> int:
     """Mete las líneas en el pedido de la mesa y las manda a cocina. Devuelve el pedido."""
+    # La comprobación del mínimo, UNA sola vez y antes de abrir la transacción: dentro del bucle
+    # era una tanda de consultas por línea con los bloqueos de `pedidos` ya tomados.
+    modificadores.exigir_que_no_haga_falta_elegir([l["id"] for l in lineas],
+                                                 "El pedido desde la mesa")
     nuevas: list[int] = []
     with conn() as c, c.cursor() as cur:
         abierto = q1("SELECT id FROM pedidos WHERE mesa_id=%s AND estado='abierto'", (mesa_id,))
@@ -2922,10 +2926,6 @@ async def _a_cocina(mesa_id: int, lineas: list[dict], empleado_id: int, cliente:
                            VALUES ('sala',%s,%s,%s)""", (mesa_id, empleado_id, cliente))
             pid = cur.lastrowid
         for l in lineas:
-            # La app del cliente no sabe preguntar por los modificadores, y mientras no sepa no
-            # puede crear una línea inválida en silencio: si el plato exige elegir, se rechaza con
-            # un mensaje claro (mejora 5; queda en `PENDIENTES.md` lo que falta para que pregunte).
-            modificadores.exigir_que_no_haga_falta_elegir([l["id"]], "El pedido desde la mesa")
             cur.execute("""INSERT INTO lineas_pedido
                            (pedido_id, producto_id, cantidad, precio_cent, notas, estacion,
                             estado, enviada_en)
@@ -3691,6 +3691,16 @@ async def _soltar_reserva(rid: int, empleado_id: int) -> dict | None:
     if not r or not r["lineas"] or r["soltada_en"]:
         return None
     agotados = [l["nombre"] for l in r["lineas"] if not l["disponible"]]
+    # Platos que EXIGEN elegir algo (mejora 5) y que este camino no sabe preguntar. Se calcula
+    # aquí, de una vez y fuera de la transacción, y **no se lanza nada**: este camino lo recorre
+    # `_vigilar_reservas()`, que envuelve el barrido entero en un `except Exception: pass`. Una
+    # excepción aquí no solo dejaba esta reserva sin entrar en cocina: se llevaba por delante el
+    # resto del barrido de ese minuto —las demás reservas y el cierre de visitas QR— y, como la
+    # reserva seguía pendiente, volvía a reventar en el mismo sitio al minuto siguiente, para
+    # siempre, sin dejar rastro en ningún lado. Se salta la línea y se avisa, igual que con lo
+    # agotado.
+    sin_elegir = [l["nombre"] for l in r["lineas"]
+                  if l["disponible"] and modificadores.exige_elegir(l["producto_id"])]
     with conn() as c, c.cursor() as cur:
         if r["pedido_id"]:
             pid = r["pedido_id"]
@@ -3702,10 +3712,8 @@ async def _soltar_reserva(rid: int, empleado_id: int) -> dict | None:
         for l in r["lineas"]:
             if not l["disponible"]:
                 continue                      # lo agotado no se manda: se avisa a la sala
-            # Mismo mínimo que en el TPV (mejora 5): la comanda anticipada de una reserva tampoco
-            # pregunta por los modificadores, así que no puede saltárselos.
-            modificadores.exigir_que_no_haga_falta_elegir([l["producto_id"]],
-                                                         "La comanda anticipada de una reserva")
+            if l["nombre"] in sin_elegir:
+                continue                      # hay que elegir algo y aquí no se puede: se avisa
             cur.execute("""INSERT INTO lineas_pedido
                            (pedido_id, producto_id, cantidad, precio_cent, notas, estacion,
                             estado, enviada_en)
@@ -3715,12 +3723,14 @@ async def _soltar_reserva(rid: int, empleado_id: int) -> dict | None:
         cur.execute("""UPDATE reservas SET pedido_id=%s, soltada_en=NOW() WHERE id=%s""",
                     (pid, rid))
     almacen.consumir_pedido(pid, empleado_id)
-    if agotados:
+    for motivo, cuales in (("agotado", agotados), ("hay que elegir en el TPV", sin_elegir)):
+        if not cuales:
+            continue
         for e in q("SELECT id FROM empleados WHERE activo AND rol='encargado'"):
             q("""INSERT INTO avisos_empleado (empleado_id, texto, detalle)
                  VALUES (%s,%s,%s)""",
-              (e["id"], f"Reserva de {r['nombre']} ({r['hora']:%H:%M}): agotado",
-               ", ".join(agotados)[:200]))
+              (e["id"], f"Reserva de {r['nombre']} ({r['hora']:%H:%M}): {motivo}",
+               ", ".join(cuales)[:200]))
     await hub.emitir("kds", pedido_id=pid)
     await hub.emitir("mesas")
     await hub.emitir("reservas", reserva_id=rid)

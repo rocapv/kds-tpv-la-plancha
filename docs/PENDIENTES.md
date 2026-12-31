@@ -427,9 +427,14 @@ queda:
   tres interfaces distintas: la app del cliente, el diálogo de aceptar petición del TPV y el
   formulario de reserva.
   Mientras tanto, el «Punto de la carne» que siembra `36_modificadores.sql` va con `minimo = 0` y no
-  con 1: con el mínimo puesto, la hamburguesa quedaría imposible de pedir por esas tres vías. **El
-  día que pregunten, el mínimo pasa a 1 con un UPDATE de una línea.** Un local que lo necesite ya
-  puede ponerlo a 1 hoy: lo que ocurrirá es que esos platos solo se podrán tomar desde el TPV.
+  con 1. **El día que pregunten, pasa a 1 con un UPDATE de una línea.**
+
+  Y una advertencia, porque aquí decía justo lo contrario y era falso: **hoy no conviene poner un
+  mínimo a 1 en un producto que se venda por esas tres vías.** No es que «solo se pueda tomar desde
+  el TPV»; es que en la reserva ese plato se queda fuera de la comanda con un aviso a la sala (no
+  entra en cocina), en el móvil y en la petición de sala la operación se rechaza entera, y en los
+  tres casos el cliente no entiende por qué. Si un local lo necesita de verdad, lo que hay que hacer
+  antes es que al menos una de esas pantallas sepa preguntar.
 - No hay **modificadores por grupo de productos**: se dan de alta producto a producto, así que una
   carta con veinte hamburguesas pide repetir «Extras» veinte veces. Lo suyo sería poder colgarlos de
   la categoría y heredarlos.

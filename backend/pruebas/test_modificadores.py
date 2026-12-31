@@ -360,29 +360,50 @@ def test_aceptar_una_peticion_de_la_sala_tampoco(cliente, camarero, encargado, m
                     json={"valor": str(de_antes)})
 
 
-def test_soltar_una_reserva_tampoco(cliente, camarero, agua_con_obligatorio):
-    """La comanda anticipada de una reserva entra en cocina sin pasar por el TPV."""
-    from test_reservas import _reservar
-    r = _reservar(cliente, nombre="Mínimo",
-                  lineas=[{"producto_id": AGUA, "cantidad": 1}])
-    if r.status_code != 201:
-        # Fuera del horario de servicio no se puede reservar; entonces se comprueba la guarda
-        # directamente, que es la misma función que llama ese camino.
-        from app import modificadores as m
-        with pytest.raises(Exception) as e:
-            m.exigir_que_no_haga_falta_elegir([AGUA], "La comanda anticipada de una reserva")
-        assert "Temperatura" in str(e.value)
-        return
-    reserva = r.json()
+def test_soltar_una_reserva_no_manda_el_plato_y_avisa(cliente, camarero, encargado,
+                                                      agua_con_obligatorio):
+    """La comanda anticipada de una reserva **no rechaza: se salta la línea y avisa**.
+
+    Y la diferencia no es de estilo. Este camino lo recorre `_vigilar_reservas()`, un bucle del
+    servidor que envuelve su barrido en un `except Exception: pass`: una excepción aquí no rechaza
+    nada, se come el resto del barrido de ese minuto —las demás reservas pendientes y el cierre
+    automático de las visitas QR— y, como la reserva sigue pendiente, vuelve a reventar en el mismo
+    sitio al minuto siguiente, para siempre y sin dejar rastro. Así que se hace lo mismo que con un
+    plato agotado: esa línea no entra en cocina y los encargados reciben un aviso.
+
+    La prueba **no tiene camino de respaldo**. El que tenía abandonaba el endpoint fuera del
+    horario de servicio y llamaba la guarda a pelo: no se saltaba, contaba como aprobada mientras
+    había dejado de probar lo que decía probar, que es peor que un salto porque es invisible. El
+    horario se abre aquí y se deja como estaba.
+    """
+    db = _db()
+    de_antes = cliente.get("/api/ajustes", headers=encargado).json()["reserva_horario"]
+    cliente.put("/api/ajustes/reserva_horario", headers=encargado, json={"valor": "00:00-23:59"})
+    reserva = None
     try:
+        from test_reservas import _reservar
+        r = _reservar(cliente, nombre="Mínimo", lineas=[{"producto_id": AGUA, "cantidad": 1}])
+        assert r.status_code == 201, r.text
+        reserva = r.json()
+        tope_avisos = db.q1("SELECT COALESCE(MAX(id),0) AS n FROM avisos_empleado")["n"]
+
         suelta = cliente.post(f"/api/reservas/{reserva['id']}/soltar", headers=camarero)
-        assert suelta.status_code == 422, suelta.text
-        assert "Temperatura" in suelta.json()["detail"]
+        assert suelta.status_code == 200, suelta.text
+
+        # El plato que exige elegir NO ha entrado en cocina…
+        pid = suelta.json()["id"]
+        lineas = cliente.get(f"/api/pedidos/{pid}", headers=camarero).json()["lineas"]
+        assert not [l for l in lineas if l["producto_id"] == AGUA], \
+            "el plato que exige elegir no puede entrar en cocina sin elegir"
+        # …y la sala se ha enterado, que es la otra mitad del arreglo.
+        avisos = db.q("SELECT * FROM avisos_empleado WHERE id > %s", (tope_avisos,))
+        assert avisos, "nadie se ha enterado de que esa línea se ha quedado fuera"
+        assert any("elegir" in a["texto"] for a in avisos), [a["texto"] for a in avisos]
     finally:
-        cliente.post(f"/api/reservas/{reserva['id']}/anular", headers=camarero,
-                     json={"motivo": "fin de la prueba"})
-        _db().q("DELETE FROM reserva_lineas WHERE reserva_id=%s", (reserva["id"],))
-        _db().q("DELETE FROM reservas WHERE id=%s", (reserva["id"],))
+        cliente.put("/api/ajustes/reserva_horario", headers=encargado, json={"valor": de_antes})
+        if reserva:
+            db.q("DELETE FROM reserva_lineas WHERE reserva_id=%s", (reserva["id"],))
+            db.q("DELETE FROM reservas WHERE id=%s", (reserva["id"],))
 
 
 def test_la_guarda_calla_cuando_no_hay_nada_obligatorio(cliente, camarero):
