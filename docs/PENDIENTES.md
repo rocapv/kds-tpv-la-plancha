@@ -397,6 +397,11 @@ queda:
 - El **TPV no deja editar los modificadores de una línea ya puesta**: se quita y se vuelve a añadir.
   Con la línea ya en cocina eso es lo correcto; con la línea todavía pendiente, es un paso de más.
 
+**Impresión (mejora 6).** Viene apagada y está probada contra fichero y contra un puerto cerrado. Lo
+que **no** está medido es una impresora de verdad: no hay ninguna en el proyecto, así que el corte
+del papel y el ancho de línea están comprobados en los bytes, no en el papel. Antes de ponerlo en un
+local hay que imprimir una comanda de prueba (`POST /api/impresion/prueba`) y mirar cómo sale.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»

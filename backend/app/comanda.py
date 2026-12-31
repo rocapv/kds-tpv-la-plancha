@@ -1,0 +1,215 @@
+"""Comanda impresa por estación, en ESC/POS (37_impresion.sql).
+
+Hasta aquí «todo en pantalla, sin impresora» era una decisión consciente y sigue siéndolo: esto
+**viene apagado de fábrica**. Lo que cambia es que ya se puede encender en el local que lo pida,
+que es la mitad de los bares: la plancha quiere su papel aunque tenga pantalla, porque el papel se
+clava en la barra de pinchos y no se apaga cuando se va la luz.
+
+── Tres decisiones que conviene leer antes de tocar esto ───────────────────────────────────────
+
+**1 · Los códigos de control no se escriben a mano.** Los genera `python-escpos` (MIT, comprobado
+en su LICENSE el 31/12/2026: «MIT License · Copyright (c) 2012-2017 python-escpos and Manuel F
+Martinez»). Escribir `\\x1b@` y `\\x1dV` a mano parece fácil hasta que hay que centrar, poner negrita
+y cortar, y cada fabricante interpreta un par de secuencias a su manera.
+
+**2 · La biblioteca NO es obligatoria para arrancar.** Si no está instalada, el TPV funciona igual
+y sin impresora: el import va en un `try`, y pedir una impresión sin biblioteca contesta 503 con lo
+que hay que instalar. Un local sin impresora no tiene por qué cargar con la dependencia, y el día
+que `pip` falle en una Raspberry el servicio tiene que levantar igual.
+
+**3 · La impresión nunca tumba el servicio.** Una impresora de cocina se queda sin papel, se
+desenchufa o deja de responder, y eso no puede hacer que falle el `POST /api/pedidos/{id}/enviar`:
+la comanda ya está en la pantalla y en la base de datos. Por eso `imprimir()` devuelve lo que ha
+pasado en vez de reventar, y quien la llama decide. Es el único sitio de todo el proyecto donde se
+traga un error a propósito, y por eso queda escrito aquí.
+"""
+import socket
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from .auth import exige
+from .db import q, q1
+
+# La biblioteca es opcional a propósito (ver la decisión 2 de arriba).
+try:                                             # pragma: no cover - depende de la instalación
+    from escpos.printer import Dummy, Network
+    HAY_ESCPOS = True
+except ImportError:                              # pragma: no cover
+    Dummy = Network = None
+    HAY_ESCPOS = False
+
+FALTA_LA_BIBLIOTECA = ("La impresión necesita `python-escpos`, que no está instalada en este "
+                       "equipo. Se instala con: pip install -r backend/requirements.txt")
+
+# Ancho del papel en caracteres. 42 es el de 80 mm, que es el de una impresora de cocina; el de
+# 58 mm son 32 y se pone en ajustes.
+ANCHO_POR_DEFECTO = 42
+
+
+def _ajuste(clave: str, por_defecto: str = "") -> str:
+    fila = q1("SELECT valor FROM ajustes WHERE clave=%s", (clave,))
+    return str(fila["valor"]).strip() if fila else por_defecto
+
+
+def activa() -> bool:
+    """El interruptor general. **Apagado de fábrica**: ver `37_impresion.sql`."""
+    return _ajuste("impresion_activa", "no").lower() in ("si", "sí", "1", "true")
+
+
+def ancho() -> int:
+    try:
+        return max(24, min(int(_ajuste("impresion_ancho", str(ANCHO_POR_DEFECTO))), 64))
+    except ValueError:
+        return ANCHO_POR_DEFECTO
+
+
+def destino(estacion: str) -> str:
+    """A dónde va el papel de esa estación. Vacío = esa estación no imprime.
+
+    El valor es una de estas tres cosas, y se distinguen solas:
+      · `192.168.1.50`        → red, puerto 9100 (el de todas las impresoras de tique)
+      · `192.168.1.50:9101`  → red, con puerto
+      · `/ruta/comandas.bin` → a fichero, que es como se prueba y como se guarda una copia
+    """
+    return _ajuste(f"impresora_{estacion}", "")
+
+
+# ─────────────── El papel ───────────────
+def _linea_doble(izquierda: str, derecha: str, cols: int) -> str:
+    hueco = cols - len(izquierda) - len(derecha)
+    return izquierda + " " * max(1, hueco) + derecha
+
+
+def construir(comanda: dict, estacion: str | None = None, cols: int | None = None) -> bytes:
+    """Los bytes ESC/POS de una comanda, sin tocar ninguna impresora.
+
+    Separado del envío **para poder probarlo sin hardware**: `Dummy` es la impresora de mentira de
+    `python-escpos`, que en vez de escribir en un puerto acumula exactamente los mismos bytes que
+    se mandarían. La prueba compara esos bytes con un patrón.
+    """
+    if not HAY_ESCPOS:
+        raise HTTPException(503, FALTA_LA_BIBLIOTECA)
+    cols = cols or ANCHO_POR_DEFECTO
+    p = Dummy()
+    # ESC @ primero, y no es adorno: una impresora de cocina encadena trabajos, y si el anterior
+    # dejó puesta la negrita o el doble alto, esta comanda saldría con ello. `Dummy` no lo manda
+    # sola, así que se pide: es lo que hace que cada comanda salga igual que la primera del día.
+    p.hw("INIT")
+    p.set(align="center", bold=True, double_height=True)
+    p.text((estacion or "PASE").upper() + "\n")
+    p.set(align="center", bold=False, double_height=False)
+    mesa = comanda.get("mesa") or (comanda.get("cliente") or "").strip() or comanda.get("tipo", "")
+    p.text(f"{mesa}\n")
+    p.set(align="left")
+    desde = comanda.get("desde") or datetime.now()
+    p.text("-" * cols + "\n")
+    p.text(_linea_doble(f"Comanda #{comanda.get('pedido_id', '')}",
+                        desde.strftime("%H:%M") if hasattr(desde, "strftime") else str(desde),
+                        cols) + "\n")
+    p.text("-" * cols + "\n")
+    for l in comanda.get("lineas", []):
+        p.set(bold=True)
+        p.text(f"{l.get('cantidad', 1)} x {l.get('producto', '')}\n")
+        p.set(bold=False)
+        # Lo elegido y la nota van sangrados debajo, que es como se lee de un vistazo con el papel
+        # en la mano: primero qué plato, luego qué tiene de distinto.
+        for m in l.get("modificadores") or []:
+            p.text(f"   - {m['nombre']}\n")
+        if l.get("notas"):
+            p.text(f"   * {l['notas']}\n")
+    p.text("-" * cols + "\n")
+    if comanda.get("camarero"):
+        p.text(f"Toma: {comanda['camarero']}\n")
+    p.cut()
+    return p.output
+
+
+# ─────────────── El envío ───────────────
+def _a_fichero(ruta: str, datos: bytes) -> None:
+    with open(ruta, "ab") as f:
+        f.write(datos)
+
+
+def _a_red(host: str, puerto: int, datos: bytes, espera: float = 3.0) -> None:
+    """Se manda con un socket pelado y no con `Network`, y hay motivo.
+
+    `escpos.printer.Network` abre la conexión en el constructor y sin tiempo de espera: una
+    impresora apagada deja la petición colgada hasta que el sistema operativo se cansa, que en
+    Linux son dos minutos largos. Y eso ocurriría dentro de `POST .../enviar`, o sea con el
+    camarero esperando. Los bytes ya están hechos por `python-escpos`, que es lo que importaba; lo
+    único que hace falta aquí es un canal con reloj.
+    """
+    with socket.create_connection((host, puerto), timeout=espera) as s:
+        s.settimeout(espera)
+        s.sendall(datos)
+
+
+def enviar(datos: bytes, a_donde: str) -> dict:
+    """Manda los bytes al destino indicado. Devuelve qué ha pasado; no lanza por fallo de la
+    impresora (ver la decisión 3 de la cabecera)."""
+    if not a_donde:
+        return {"ok": False, "motivo": "sin destino configurado"}
+    try:
+        if a_donde.startswith("/") or a_donde.startswith("./"):
+            _a_fichero(a_donde, datos)
+            return {"ok": True, "via": "fichero", "destino": a_donde}
+        host, _, puerto = a_donde.partition(":")
+        _a_red(host, int(puerto or 9100), datos)
+        return {"ok": True, "via": "red", "destino": f"{host}:{puerto or 9100}"}
+    except (OSError, ValueError) as e:
+        # Aquí sí se traga: una impresora sin papel no puede impedir que la comanda entre en
+        # cocina, que ya está en la pantalla y en la base de datos. Se devuelve el motivo para
+        # que quien llama lo pueda enseñar o apuntar.
+        return {"ok": False, "motivo": f"{type(e).__name__}: {e}"}
+
+
+def imprimir_comanda(comanda: dict, estacion: str) -> dict:
+    """Imprime la parte de una comanda que le toca a una estación, si todo está encendido."""
+    if not activa():
+        return {"ok": False, "motivo": "impresión apagada"}
+    a_donde = destino(estacion)
+    if not a_donde:
+        return {"ok": False, "motivo": f"la estación {estacion} no tiene impresora"}
+    if not HAY_ESCPOS:
+        return {"ok": False, "motivo": FALTA_LA_BIBLIOTECA}
+    return enviar(construir(comanda, estacion, ancho()), a_donde)
+
+
+# ─────────────── Lo que ve y toca el encargado ───────────────
+router = APIRouter(prefix="/api/impresion", tags=["impresion"])
+
+
+@router.get("")
+def estado_impresion(u: dict = Depends(exige("encargado"))):
+    """Cómo está la impresión y a dónde va el papel de cada estación.
+
+    Lo lee quien instala el local: sin esto, la única manera de saber si una impresora está
+    configurada es mirar la tabla `ajustes` a mano.
+    """
+    estaciones = q("SELECT clave, nombre FROM estaciones WHERE activa ORDER BY orden, clave")
+    return {"activa": activa(), "ancho": ancho(), "biblioteca": HAY_ESCPOS,
+            "estaciones": [{**e, "destino": destino(e["clave"])} for e in estaciones]}
+
+
+@router.post("/prueba")
+def prueba_de_impresion(estacion: str, u: dict = Depends(exige("encargado"))):
+    """Manda una comanda de mentira a la impresora de esa estación, para probar la instalación.
+
+    No mira el interruptor general a propósito: se usa justo para comprobar que la impresora
+    responde ANTES de encenderlo. Lo que sí mira es que haya destino y biblioteca.
+    """
+    if not q1("SELECT clave FROM estaciones WHERE clave=%s", (estacion,)):
+        raise HTTPException(404, "Esa sección de cocina no existe")
+    if not HAY_ESCPOS:
+        raise HTTPException(503, FALTA_LA_BIBLIOTECA)
+    a_donde = destino(estacion)
+    if not a_donde:
+        raise HTTPException(409, f"La estación {estacion} no tiene impresora configurada "
+                                 f"(ajuste «impresora_{estacion}»)")
+    ejemplo = {"pedido_id": 0, "mesa": "PRUEBA", "tipo": "sala", "camarero": u["nombre"],
+               "desde": datetime.now(),
+               "lineas": [{"cantidad": 1, "producto": "Comanda de prueba",
+                           "modificadores": [{"nombre": "si lees esto, la impresora va"}],
+                           "notas": None}]}
+    return {"estacion": estacion, **enviar(construir(ejemplo, estacion, ancho()), a_donde)}

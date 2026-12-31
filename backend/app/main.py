@@ -19,7 +19,7 @@ from .red import es_de_la_lan
 from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel,
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
-from . import auditoria, gestoria, intentos, modificadores, parque, pasarela
+from . import auditoria, comanda, gestoria, intentos, modificadores, parque, pasarela
 from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
@@ -32,6 +32,7 @@ app.include_router(parque.router)              # /api/parque: estado de la insta
 app.include_router(gestoria.router)             # /api/gestoria: libro de facturas (mejora 11)
 app.include_router(pasarela.router)             # /api/pasarela: cobro con tarjeta (mejora 12)
 app.include_router(modificadores.router)        # modificadores de la carta (mejora 5)
+app.include_router(comanda.router)              # /api/impresion: comanda en papel (mejora 6)
 FRONT = Path(__file__).resolve().parents[2] / "frontend"
 def estaciones_validas() -> tuple[str, ...]:
     """Las secciones de cocina viven en la tabla `estaciones` (ver 09_estaciones.sql): abrir un
@@ -545,6 +546,10 @@ async def quitar_linea(pid: int, lid: int, u: dict = Depends(exige("camarero", "
 @app.post("/api/pedidos/{pid}/enviar")
 async def enviar_a_cocina(pid: int, u: dict = Depends(exige("camarero", "encargado"))):
     exigir_abierto(pid)
+    # Qué líneas se van AHORA, antes de moverlas: es lo que se imprime. Sin esta lista, un segundo
+    # «enviar» volvería a sacar por papel lo que ya está en la plancha.
+    van_ahora = [f["id"] for f in q("""SELECT id FROM lineas_pedido
+                                       WHERE pedido_id=%s AND estado='pendiente'""", (pid,))]
     with conn() as c, c.cursor() as cur:
         n = cur.execute("""UPDATE lineas_pedido SET estado='enviada', enviada_en=NOW()
                            WHERE pedido_id=%s AND estado='pendiente'""", (pid,))
@@ -556,7 +561,33 @@ async def enviar_a_cocina(pid: int, u: dict = Depends(exige("camarero", "encarga
         await hub.emitir("kds", pedido_id=pid, nuevas=n)
         await hub.emitir("carta")
         await hub.emitir_publico("recogida")
-    return pedido_completo(pid)
+        impresion = imprimir_por_estacion(pid, van_ahora)
+    else:
+        impresion = []
+    # El resultado de la impresión viaja con la respuesta, no se queda en un registro que nadie
+    # mira: si la impresora de la plancha no contesta, quien acaba de mandar la comanda es el único
+    # que puede ir a mirarla. Y si falla, la comanda está igualmente en pantalla y en la base.
+    return {**pedido_completo(pid), "impresion": impresion}
+
+
+def imprimir_por_estacion(pid: int, ids: list[int]) -> list[dict]:
+    """Saca una comanda de papel por cada estación que tenga trabajo en este envío.
+
+    Una por estación y no una por pedido: ese es el sentido de la mejora. La plancha no tiene por
+    qué leer lo que hace la freidora, y en una cocina con dos impresoras el papel entero en las dos
+    es ruido que se acaba ignorando.
+    """
+    if not ids or not comanda.activa():
+        return []
+    p = pedido_completo(pid)
+    enviadas = [l for l in p["lineas"] if l["id"] in set(ids)]
+    salidas = []
+    for estacion in sorted({l["estacion"] for l in enviadas}):
+        trozo = {"pedido_id": pid, "mesa": p["mesa"], "tipo": p["tipo"], "cliente": p["cliente"],
+                 "camarero": p["camarero"], "desde": datetime.now(),
+                 "lineas": [l for l in enviadas if l["estacion"] == estacion]}
+        salidas.append({"estacion": estacion, **comanda.imprimir_comanda(trozo, estacion)})
+    return salidas
 
 
 @app.post("/api/pedidos/{pid}/cobrar")
