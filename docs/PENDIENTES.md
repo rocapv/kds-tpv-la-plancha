@@ -384,13 +384,18 @@ más deja el TPV pintando mal y sin avisar.
 **Modificadores (mejora 5).** La elección está en el TPV, que es lo que pedía el encargo. Lo que
 queda:
 
-- **Desde el móvil del cliente no se pueden elegir.** `POST /api/publico/visita/pedido` no sabe
-  preguntar, así que un plato pedido desde la mesa entra sin modificadores. Por eso el «Punto de la
-  carne» que siembra `36_modificadores.sql` va con `minimo = 0` y no con 1: con el mínimo puesto, la
-  hamburguesa quedaría o imposible de pedir desde la mesa, o pedible saltándose la regla, y las dos
-  cosas son peores que no exigirlo todavía. **El día que la app pregunte, el mínimo pasa a 1 con un
-  UPDATE de una línea** — y hasta entonces un local que de verdad lo necesite puede ponerlo a 1 y
-  quitar el pedido desde el móvil de esa categoría.
+- **Hay TRES pantallas que crean líneas y no saben preguntar por los modificadores**, no una: el
+  pedido desde el móvil del cliente (`POST /api/publico/visita/pedido`), aceptar una petición de la
+  sala (`POST /api/solicitudes/{sid}/aceptar`) y la comanda anticipada de una reserva
+  (`POST /api/reservas/{id}/soltar`). Ninguna de las tres puede ya **colar una línea inválida en
+  silencio**: si el plato exige elegir, las tres rechazan con un mensaje que dice qué falta y desde
+  dónde (`modificadores.exigir_que_no_haga_falta_elegir`). Lo que queda es que **pregunten**, y son
+  tres interfaces distintas: la app del cliente, el diálogo de aceptar petición del TPV y el
+  formulario de reserva.
+  Mientras tanto, el «Punto de la carne» que siembra `36_modificadores.sql` va con `minimo = 0` y no
+  con 1: con el mínimo puesto, la hamburguesa quedaría imposible de pedir por esas tres vías. **El
+  día que pregunten, el mínimo pasa a 1 con un UPDATE de una línea.** Un local que lo necesite ya
+  puede ponerlo a 1 hoy: lo que ocurrirá es que esos platos solo se podrán tomar desde el TPV.
 - No hay **modificadores por grupo de productos**: se dan de alta producto a producto, así que una
   carta con veinte hamburguesas pide repetir «Extras» veinte veces. Lo suyo sería poder colgarlos de
   la categoría y heredarlos.

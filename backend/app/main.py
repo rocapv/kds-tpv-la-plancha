@@ -2903,6 +2903,10 @@ async def _a_cocina(mesa_id: int, lineas: list[dict], empleado_id: int, cliente:
                            VALUES ('sala',%s,%s,%s)""", (mesa_id, empleado_id, cliente))
             pid = cur.lastrowid
         for l in lineas:
+            # La app del cliente no sabe preguntar por los modificadores, y mientras no sepa no
+            # puede crear una línea inválida en silencio: si el plato exige elegir, se rechaza con
+            # un mensaje claro (mejora 5; queda en `PENDIENTES.md` lo que falta para que pregunte).
+            modificadores.exigir_que_no_haga_falta_elegir([l["id"]], "El pedido desde la mesa")
             cur.execute("""INSERT INTO lineas_pedido
                            (pedido_id, producto_id, cantidad, precio_cent, notas, estacion,
                             estado, enviada_en)
@@ -3342,6 +3346,10 @@ async def aceptar_solicitud(sid: int, d: ResolucionSolicitud | None = None,
     agotados = [l["nombre"] for l in lineas if not l["disponible"]]
     if agotados:
         raise HTTPException(409, "Se ha agotado: " + ", ".join(agotados))
+    # El mínimo de los modificadores también manda aquí (mejora 5): esta pantalla no pregunta, así
+    # que si algún plato exige elegir, se rechaza en vez de colarlo sin elegir.
+    modificadores.exigir_que_no_haga_falta_elegir([l["producto_id"] for l in lineas],
+                                                 "Aceptar una petición de la sala")
 
     abierto = q1("SELECT id FROM pedidos WHERE mesa_id=%s AND estado='abierto'", (s["mesa_id"],)) \
         if s["mesa_id"] else None
@@ -3675,6 +3683,10 @@ async def _soltar_reserva(rid: int, empleado_id: int) -> dict | None:
         for l in r["lineas"]:
             if not l["disponible"]:
                 continue                      # lo agotado no se manda: se avisa a la sala
+            # Mismo mínimo que en el TPV (mejora 5): la comanda anticipada de una reserva tampoco
+            # pregunta por los modificadores, así que no puede saltárselos.
+            modificadores.exigir_que_no_haga_falta_elegir([l["producto_id"]],
+                                                         "La comanda anticipada de una reserva")
             cur.execute("""INSERT INTO lineas_pedido
                            (pedido_id, producto_id, cantidad, precio_cent, notas, estacion,
                             estado, enviada_en)

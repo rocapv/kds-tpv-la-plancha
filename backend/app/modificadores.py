@@ -126,6 +126,38 @@ def validar(producto_id: int, elegidos: list[int] | None) -> tuple[int, list[dic
     return extra, filas
 
 
+def exigir_que_no_haga_falta_elegir(producto_ids, donde: str) -> None:
+    """Para los caminos que crean líneas SIN poder preguntar por los modificadores.
+
+    `validar()` solo se llama desde el alta de línea del TPV, que es la única pantalla que pregunta.
+    Hay tres caminos más que insertan en `lineas_pedido` —el pedido desde el móvil del cliente,
+    aceptar una petición de la sala y soltar una reserva— y los tres se saltaban el mínimo: un
+    camarero aceptando una petición colaba una hamburguesa sin punto de la carne, y nadie se
+    enteraba hasta que el plato volvía de la mesa.
+
+    Mientras esas pantallas no sepan preguntar, lo que NO pueden hacer es crear una línea inválida
+    en silencio: si algún producto exige elegir, se rechaza con un mensaje que dice qué falta y
+    desde dónde. Con la siembra de fábrica nada tiene `minimo >= 1`, así que hoy no estorba a nadie;
+    el día que un local lo ponga, se entera en vez de servir mal.
+    """
+    ids = sorted({int(i) for i in producto_ids})
+    if not ids:
+        return
+    exigen = {pid: [g["nombre"] for g in grupos if g["minimo"] >= 1]
+              for pid, grupos in de_productos(ids).items()}
+    exigen = {pid: g for pid, g in exigen.items() if g}
+    if not exigen:
+        return
+    marcas = ",".join(["%s"] * len(exigen))
+    nombres = {f["id"]: f["nombre"]
+               for f in q(f"SELECT id, nombre FROM productos WHERE id IN ({marcas})",
+                          tuple(exigen))}
+    detalle = "; ".join(f"«{nombres.get(pid, pid)}» necesita elegir «" + "», «".join(g) + "»"
+                        for pid, g in exigen.items())
+    raise HTTPException(422, f"{detalle}. {donde} todavía no sabe preguntarlo, "
+                             f"así que el pedido no se puede dar de alta por ahí.")
+
+
 def guardar(cur, linea_id: int, filas: list[dict]) -> None:
     """Congela lo elegido. Recibe el cursor para ir en la MISMA transacción que la línea: una línea
     sin sus modificadores saldría a cocina diciendo otra cosa de la que se pidió."""

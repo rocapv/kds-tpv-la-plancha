@@ -272,3 +272,122 @@ def test_solo_gestion_toca_las_variantes_de_la_carta(cliente, camarero, cocina, 
     # Y el camarero, que es quien los usa, los recibe con la carta sin tener que pedirlos.
     carta = cliente.get("/api/catalogo", headers=camarero).json()
     assert any(p["modificadores"] for c in carta for p in c["productos"])
+
+
+# ─────────────── El arreglo: el mínimo manda en los CUATRO caminos ───────────────
+# `validar()` solo se llamaba desde el alta de línea del TPV, que es la única pantalla que
+# pregunta. Había tres caminos más que insertan en `lineas_pedido` y los tres se saltaban el
+# mínimo: el pedido desde el móvil, aceptar una petición de la sala y soltar una reserva. Mientras
+# esas pantallas no sepan preguntar, lo que no pueden hacer es colar una línea inválida en
+# silencio. Estas pruebas crean el grupo obligatorio a propósito, porque la siembra de fábrica no
+# trae ninguno (y no lo trae por el hueco del móvil, que sigue anotado en `PENDIENTES.md`).
+@pytest.fixture
+def mesa_con_visita(cliente, encargado, camarero):
+    """Una mesa con su pantalla, su QR leído y la visita abierta: el cliente ya está sentado.
+
+    Se llama así y no `mesa` porque en este fichero `mesa` ya es otra cosa —el pedido abierto de
+    las pruebas de arriba—, y la colisión de nombres entre fixtures de un mismo módulo no avisa:
+    la prueba recibe el entero del pedido y revienta con un `TypeError` que no dice nada.
+    """
+    m = mesa_libre(cliente, camarero)
+    alta = cliente.post("/api/pantallas", headers=encargado,
+                        json={"mesa_id": m["id"], "nombre": "prueba-mods"}).json()
+    codigo = cliente.post("/api/pantalla/codigo",
+                          headers={"X-Pantalla": alta["secreto"]}).json()["codigo"]
+    v = cliente.post("/api/publico/mesa/canjear",
+                     json={"codigo": codigo, "alias": "Ana"}).json()
+    yield {"mesa": m, "visita": v, "cab": {"X-Visita": v["token"]}}
+    estado = cliente.get("/api/publico/visita/comanda", headers={"X-Visita": v["token"]})
+    if estado.status_code == 200:
+        todas = cliente.get("/api/mesas", headers=camarero).json()
+        pedido = next((x["pedido_id"] for x in todas if x["nombre"] == m["nombre"]), None)
+        if pedido:
+            cliente.post(f"/api/pedidos/{pedido}/anular", headers=camarero)
+    cliente.post(f"/api/visitas/{v['id']}/cerrar", headers=camarero)
+    cliente.delete(f"/api/pantallas/{alta['id']}", headers=encargado)
+
+
+@pytest.fixture
+def agua_con_obligatorio(cliente, encargado):
+    """Pone al agua un grupo con `minimo=1` y lo quita al terminar."""
+    g = cliente.post(f"/api/productos/{AGUA}/modificadores", headers=encargado,
+                     json={"nombre": "Temperatura", "minimo": 1, "maximo": 1}).json()
+    fria = cliente.post(f"/api/modificador-grupos/{g['id']}/opciones", headers=encargado,
+                        json={"nombre": "Fría"}).json()
+    yield {"grupo": g, "opcion": fria}
+    cliente.delete(f"/api/modificador-grupos/{g['id']}", headers=encargado)
+    _db().q("DELETE FROM modificadores WHERE grupo_id=%s", (g["id"],))
+    _db().q("DELETE FROM modificador_grupos WHERE id=%s", (g["id"],))
+
+
+def test_el_pedido_desde_la_mesa_no_cuela_un_plato_sin_elegir(cliente, mesa_con_visita,
+                                                             agua_con_obligatorio):
+    """El hueco conocido del móvil: la app no pregunta. Lo que NO puede hacer es insertar igual."""
+    r = cliente.post("/api/publico/visita/pedido", headers=mesa_con_visita["cab"],
+                     json={"lineas": [{"producto_id": AGUA, "cantidad": 1}]})
+    assert r.status_code == 422, r.text
+    assert "Temperatura" in r.json()["detail"]
+    assert "desde la mesa" in r.json()["detail"], "el mensaje tiene que decir desde dónde"
+    # Y no ha quedado media comanda por ahí: se valida ANTES de escribir, no a mitad.
+    comanda = cliente.get("/api/publico/visita/comanda", headers=mesa_con_visita["cab"])
+    assert comanda.status_code == 404 or not comanda.json()["lineas"], comanda.text
+
+
+def test_aceptar_una_peticion_de_la_sala_tampoco(cliente, camarero, encargado, mesa_con_visita,
+                                                 agua_con_obligatorio):
+    """El que señaló el revisor: un camarero aceptando una petición desde el TPV se saltaba el
+    mínimo, y la petición viene de una pantalla que tampoco pregunta.
+
+    La petición se provoca bajando el tope de importe del cliente, que es como se retienen de
+    verdad en el local: así la línea llega a `solicitud_lineas` sin pasar por cocina, y el camarero
+    la acepta desde el TPV.
+    """
+    # El valor de antes se LEE, no se supone: devolver un ajuste compartido a un valor inventado es
+    # cómo se rompen pruebas de otros ficheros doscientas pruebas más tarde.
+    de_antes = cliente.get("/api/ajustes", headers=encargado).json()["cliente_max_importe_cent"]
+    cliente.put("/api/ajustes/cliente_max_importe_cent", headers=encargado, json={"valor": "100"})
+    try:
+        d = cliente.post("/api/publico/visita/pedido", headers=mesa_con_visita["cab"],
+                         json={"lineas": [{"producto_id": AGUA, "cantidad": 1}]}).json()
+        assert d.get("solicitud_id"), d
+        r = cliente.post(f"/api/solicitudes/{d['solicitud_id']}/aceptar", headers=camarero, json={})
+        assert r.status_code == 422, r.text
+        assert "Temperatura" in r.json()["detail"] and "petición de la sala" in r.json()["detail"]
+        cliente.post(f"/api/solicitudes/{d['solicitud_id']}/rechazar", headers=camarero,
+                     json={"motivo": "fin de la prueba"})
+    finally:
+        cliente.put("/api/ajustes/cliente_max_importe_cent", headers=encargado,
+                    json={"valor": str(de_antes)})
+
+
+def test_soltar_una_reserva_tampoco(cliente, camarero, agua_con_obligatorio):
+    """La comanda anticipada de una reserva entra en cocina sin pasar por el TPV."""
+    from test_reservas import _reservar
+    r = _reservar(cliente, nombre="Mínimo",
+                  lineas=[{"producto_id": AGUA, "cantidad": 1}])
+    if r.status_code != 201:
+        # Fuera del horario de servicio no se puede reservar; entonces se comprueba la guarda
+        # directamente, que es la misma función que llama ese camino.
+        from app import modificadores as m
+        with pytest.raises(Exception) as e:
+            m.exigir_que_no_haga_falta_elegir([AGUA], "La comanda anticipada de una reserva")
+        assert "Temperatura" in str(e.value)
+        return
+    reserva = r.json()
+    try:
+        suelta = cliente.post(f"/api/reservas/{reserva['id']}/soltar", headers=camarero)
+        assert suelta.status_code == 422, suelta.text
+        assert "Temperatura" in suelta.json()["detail"]
+    finally:
+        cliente.post(f"/api/reservas/{reserva['id']}/anular", headers=camarero,
+                     json={"motivo": "fin de la prueba"})
+        _db().q("DELETE FROM reserva_lineas WHERE reserva_id=%s", (reserva["id"],))
+        _db().q("DELETE FROM reservas WHERE id=%s", (reserva["id"],))
+
+
+def test_la_guarda_calla_cuando_no_hay_nada_obligatorio(cliente, camarero):
+    """Con la siembra de fábrica no hay ningún `minimo >= 1`, así que esto no estorba a nadie hoy:
+    los cuatro caminos siguen funcionando igual."""
+    from app import modificadores as m
+    m.exigir_que_no_haga_falta_elegir([CHEESEBURGER, AGUA, 7], "Lo que sea")   # no levanta nada
+    m.exigir_que_no_haga_falta_elegir([], "Lo que sea")
