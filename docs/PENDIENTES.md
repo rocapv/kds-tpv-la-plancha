@@ -379,6 +379,41 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Medido, no supuesto (31/12/2026)
+
+Dos cosas que se señalaron como sospechosas y que había que **medir antes de tocar**. Se midieron.
+Las dos salen bien, así que no se ha cambiado nada: queda aquí el número para que el día que alguien
+vuelva a sospechar no tenga que repetir el trabajo.
+
+**Las consultas de las alertas operativas, con un año de servicio dentro.** Base desechable con
+200.000 pedidos y 400.000 líneas (un local que despache 550 comandas al día durante un año), en
+Raspa:
+
+| consulta | `EXPLAIN` | tiempo (3 pasadas) |
+|---|---|---|
+| comandas retrasadas | `p` por `ix_estado`, `l` por `pedido_id`; temporary + filesort | 13,6 / 13,9 / 4,5 ms |
+| mesas eternas | `p` por `ix_estado`, la vista como derivada lateral | 6,6 / 13,0 / 5,1 ms |
+
+La sospecha era el `TIMESTAMPDIFF(..., NOW()) >= %s` del `WHERE`, que no es sargable. Y es cierto que
+no lo es, **pero da igual**: delante va `p.estado = 'abierto'`, que sí usa índice, y lo que crece sin
+parar en estas tablas son las filas de pedidos COBRADOS, que ese índice deja fuera. El
+`TIMESTAMPDIFF` se evalúa sobre las mesas abiertas ahora mismo, que en un bar son menos de treinta
+hasta en Nochevieja. Por eso los tiempos no se mueven al meterle un año de datos. El día que esto
+deje de cumplirse será porque alguien añada una alerta sobre pedidos cerrados, y entonces sí hará
+falta una columna calculada o un índice distinto.
+
+**La pasada del catálogo de idiomas en cada repintado.** Banco con el marcado real de una pantalla de
+cocina llena —40 comandas, 4 líneas cada una, 1.250 nodos—, con el `i18n.js` de verdad y el catálogo
+valenciano cargado: **1,4–1,8 ms por pasada completa**, en la Pecera. El observador agrupa los
+cambios de cada repintado en un solo `requestAnimationFrame`, así que es **una** pasada por
+repintado, no una por cada `innerHTML`.
+
+El aviso honesto: ese número es de un equipo de sobremesa. Una tableta de hace ocho años va del orden
+de cinco a diez veces más lenta, o sea **7-18 ms por repintado**, que sigue entrando de sobra en un
+fotograma de 60 Hz pero ya no es gratis. No se ha medido en una tableta porque en el proyecto no hay
+ninguna a mano; si alguna vez se nota, lo barato es acotar el observador al contenedor que repinta
+(`#kds`) en vez de a `document.body`.
+
 ## Bloque 3: lo que queda fuera (31/12/2026, mejoras 9 y 10)
 
 **Alertas operativas (mejora 9).** Se calculan al preguntar y se pintan; **no se manda nada a
