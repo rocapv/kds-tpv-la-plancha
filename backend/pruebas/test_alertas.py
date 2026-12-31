@@ -203,7 +203,7 @@ def test_la_sala_y_el_pase_ven_lo_mismo(cliente, camarero, cocina, comanda_en_co
                        if a.get("pedido_id") == comanda_en_cocina)
     mias_pase = sorted(a["texto"] for a in en_pase["operativas"]
                        if a.get("pedido_id") == comanda_en_cocina)
-    assert mias_sala == mias_pase != []
+    assert mias_sala == mias_pase != []   # los textos, idénticos; los campos no (ver más abajo)
     assert len(mias_sala) == 2, "la comanda retrasada y la mesa eterna, las dos"
     # Y los umbrales viajan con las dos, para que la pantalla pueda decir a partir de cuándo avisa.
     for d in (en_sala, en_pase):
@@ -222,12 +222,25 @@ def test_las_de_espera_del_cliente_siguen_en_su_sitio(cliente, camarero):
     assert {"nota", "cuenta", "pase"} <= set(d["umbrales"])
 
 
-def test_el_pase_no_filtra_dinero_a_cocina(cliente, cocina, camarero, comanda_en_cocina, ajustes):
-    """La mesa eterna lleva importe, y el importe es de sala. En el pase sigue habiendo que
-    enseñarla —quien está en el pase es muchas veces quien avisa al que cobra— pero el texto no
-    canta el dinero; el importe va en su campo y la pantalla de cocina no lo pinta."""
+def test_el_pase_no_recibe_el_importe_de_la_mesa(cliente, cocina, camarero, comanda_en_cocina,
+                                                 ajustes):
+    """No «no lo pinta»: **no lo recibe**.
+
+    La versión anterior de esta prueba solo miraba que no apareciera el símbolo del euro en el
+    texto, y el `importe_cent` viajaba igualmente en el JSON de `/api/kds` hacia el rol cocina:
+    bastaba pedir la ruta para verlo. Una prueba que comprueba el pintado y llama a eso «no filtra»
+    dice algo que no es.
+    """
     ajustes(alerta_mesa_min=30)
     _atrasar_apertura(comanda_en_cocina, 120)
-    mio = next(a for a in cliente.get("/api/kds", headers=cocina).json()["operativas"]
-               if a.get("pedido_id") == comanda_en_cocina and a["tipo"] == "mesa_eterna")
-    assert "€" not in mio["texto"]
+
+    en_pase = next(a for a in cliente.get("/api/kds", headers=cocina).json()["operativas"]
+                   if a.get("pedido_id") == comanda_en_cocina and a["tipo"] == "mesa_eterna")
+    assert "importe_cent" not in en_pase, "el importe de la mesa no se le manda a cocina"
+    assert "€" not in en_pase["texto"]
+    assert en_pase["minutos"] >= 120, "lo que sí necesita cocina sigue estando"
+
+    # Y en la sala sí, que es de quien es.
+    en_sala = next(a for a in cliente.get("/api/sala", headers=camarero).json()["operativas"]
+                   if a.get("pedido_id") == comanda_en_cocina and a["tipo"] == "mesa_eterna")
+    assert en_sala["importe_cent"] > 0

@@ -755,9 +755,11 @@ def kds(estacion: str | None = None, pantalla: str | None = None, limite: int = 
                 "desde": f["enviada_en"], "lineas": []})
             c["desde"] = min(c["desde"], f["enviada_en"])
             c["lineas"].append(f)
-    # El pase ve EXACTAMENTE las mismas alertas operativas que la sala (mejora 9), de la misma
-    # función: dos pantallas que avisan de lo mismo con distintos números serían peor que una sola.
-    operativas = alertas_op.operativas()
+    # El pase ve las mismas alertas operativas que la sala (mejora 9) y de la misma función: dos
+    # pantallas que avisan de lo mismo con distintos números serían peor que una sola. Lo único que
+    # no viaja a cocina es el IMPORTE de la mesa, que es de sala y no se envía, no «se envía pero no
+    # se pinta», que es lo que pasaba antes y no es lo mismo.
+    operativas = alertas_op.operativas(con_importes=False)
     return {"ahora": datetime.now(), "comandas": list(comandas.values()), "esperando": esperando,
             "operativas": operativas["alertas"], "umbrales": operativas["umbrales"]}
 

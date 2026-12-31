@@ -139,10 +139,19 @@ def _exceso_de_anulaciones(tope: int) -> list[dict]:
                        f"míralo en la auditoría antes de cerrar")}]
 
 
-def operativas() -> dict:
-    """Las tres alertas, con sus umbrales. Es lo que ven la sala y el pase, idéntico."""
+def operativas(con_importes: bool = True) -> dict:
+    """Las tres alertas, con sus umbrales. Las mismas para la sala y para el pase.
+
+    `con_importes=False` para el pase, y no es un detalle de pintado: el importe de la mesa **viajaba
+    en el JSON de `/api/kds`** hacia el rol cocina, y lo único que lo tapaba era que la pantalla no
+    lo pintase. Eso no es no enviarlo: cualquiera con la sesión de cocina abierta lo veía pidiendo
+    la ruta. Cocina necesita saber que la 4 lleva dos horas abierta —en una barra, quien está en el
+    pase es muchas veces quien avisa al que cobra—, pero no cuánto lleva gastado.
+    """
     u = umbrales()
     lista = (_comandas_retrasadas(u["alerta_comanda_min"])
              + _mesas_eternas(u["alerta_mesa_min"])
              + _exceso_de_anulaciones(u["alerta_anulaciones"]))
+    if not con_importes:
+        lista = [{k: v for k, v in a.items() if k != "importe_cent"} for a in lista]
     return {"alertas": lista, "umbrales": u}
