@@ -515,6 +515,10 @@ async def anadir_linea(pid: int, d: NuevaLinea, u: dict = Depends(exige("camarer
                     (pid, d.producto_id, d.cantidad, precio, d.notas or None, pr["estacion"]))
         modificadores.guardar(cur, cur.lastrowid, elegidos)
     await hub.emitir("mesas")
+    # El monitor de la barra (mejora 8) no tiene sesión, así que escucha el WebSocket público.
+    # Añadir una línea es el único cambio de la cuenta que no mandaba ya un aviso por ahí.
+    await hub.emitir_publico("mostrador", mesa_id=q1("SELECT mesa_id FROM pedidos WHERE id=%s",
+                                                     (pid,))["mesa_id"])
     return pedido_completo(pid)
 
 
@@ -1127,6 +1131,7 @@ async def anadir_pago(pid: int, d: NuevoPago, u: dict = Depends(exige("camarero"
     _registrar_pago(pid, d.metodo, importe, [l["id"] for l in lineas], d.concepto,
                     d.entregado_cent)
     await hub.emitir("mesas")
+    await hub.emitir_publico("mostrador")      # lo que queda por pagar cambia en la barra
     return pedido_completo(pid)
 
 
@@ -2718,6 +2723,42 @@ def publico_destacados():
 def publico_mesas():
     """Solo nombres, para que el cliente diga dónde está sentado si el QR no lo trae."""
     return q("SELECT id, nombre, zona FROM mesas ORDER BY zona, id")
+
+
+@app.get("/api/publico/mostrador/{mesa_id}")
+def publico_mostrador(mesa_id: int):
+    """La cuenta en curso de una mesa, para el monitor de la barra (mejora 8).
+
+    Es de **solo lectura y sin sesión**, como la pantalla de recogida: el monitor cuelga de la
+    pared y nadie va a teclear un PIN en él cada mañana. Lo que lo protege es lo mismo que a
+    aquella, la guarda de red: el servicio solo atiende a la red del local (`app/red.py`).
+
+    Y, como la factura del cliente, **no lleva nada de dentro**: ni camarero, ni estación de
+    cocina, ni identificadores de línea. Quien está delante de este monitor ya ve lo que ha pedido;
+    lo que no tiene por qué ver es el parte de trabajo del local.
+    """
+    mesa = q1("SELECT id, nombre FROM mesas WHERE id=%s", (mesa_id,))
+    if not mesa:
+        raise HTTPException(404, "Esa mesa no existe")
+    abierto = q1("SELECT id FROM pedidos WHERE mesa_id=%s AND estado='abierto'", (mesa_id,))
+    if not abierto:
+        return {"mesa": mesa["nombre"], "abierta": False, "lineas": [],
+                "total_cent": 0, "pagado_cent": 0, "pendiente_cent": 0,
+                "local": _ajuste_local()}
+    p = pedido_completo(abierto["id"])
+    lineas = [{"cantidad": l["cantidad"], "producto": l["producto"],
+               "precio_cent": l["precio_cent"],
+               "importe_cent": l["cantidad"] * l["precio_cent"],
+               "modificadores": [m["nombre"] for m in l.get("modificadores") or []]}
+              for l in p["lineas"] if l["estado"] != "anulada"]
+    return {"mesa": mesa["nombre"], "abierta": True, "lineas": lineas,
+            "total_cent": p["total_cent"], "pagado_cent": p["pagado_cent"],
+            "pendiente_cent": p["pendiente_cent"], "local": _ajuste_local()}
+
+
+def _ajuste_local() -> str:
+    fila = q1("SELECT valor FROM ajustes WHERE clave='local_nombre'")
+    return str(fila["valor"]) if fila else ""
 
 
 @app.post("/api/publico/solicitudes", status_code=201)

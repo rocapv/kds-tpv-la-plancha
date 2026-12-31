@@ -406,6 +406,11 @@ local hay que imprimir una comanda de prueba (`POST /api/impresion/prueba`) y mi
 primero es cambiar `cajon_pin` de 2 a 5, porque con el contacto que no es **no pasa nada** —ni se
 abre ni da error— y se pierde una tarde buscándolo en otro sitio.
 
+**Pantalla de cliente (mejora 8).** Enseña una mesa, la que diga la dirección
+(`/mostrador.html?mesa=3`). Para una barra con varias mesas haría falta o un monitor por mesa o que
+la pantalla siga a la mesa que se está cobrando, y eso segundo necesita saber desde el servidor cuál
+es «la mesa de la barra», que hoy no existe.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»

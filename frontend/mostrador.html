@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Su cuenta · Cantina Vesta-9</title>
+<link rel="stylesheet" href="/css/estilo.css?v=__V__">
+</head>
+<!-- Pantalla de cliente (mejora 8): un monitor en la barra enseñando la cuenta en curso de una
+     mesa. Es de SOLO LECTURA y sin PIN, como la pantalla de recogida, y por el mismo motivo:
+     cuelga de la pared y nadie va a teclear nada en ella cada mañana. Lo que la protege es la
+     guarda de red del servicio.
+
+     Se abre con la mesa en la dirección: /mostrador.html?mesa=3 -->
+<body class="recogida">
+<header class="barra">
+  <h1 id="local">Cantina Vesta-9</h1>
+  <span class="tenue" id="mesa"></span>
+  <span class="hueco"></span>
+  <span id="reloj"></span>
+  <span id="conexion" class="conexion"></span>
+</header>
+
+<main class="informe" id="cuenta">
+  <div class="caja"><table id="lineas"></table></div>
+  <div class="resumen" id="totales"></div>
+  <p class="tenue" id="pie"></p>
+</main>
+
+<script src="/js/comun.js?v=__V__"></script>
+<script src="/js/mostrador.js?v=__V__"></script>
+</body>
+</html>
