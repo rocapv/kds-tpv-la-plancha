@@ -402,6 +402,10 @@ que **no** está medido es una impresora de verdad: no hay ninguna en el proyect
 del papel y el ancho de línea están comprobados en los bytes, no en el papel. Antes de ponerlo en un
 local hay que imprimir una comanda de prueba (`POST /api/impresion/prueba`) y mirar cómo sale.
 
+**Cajón (mejora 7).** Lo mismo: el pulso está comprobado en los bytes. Si al montarlo no se abre, lo
+primero es cambiar `cajon_pin` de 2 a 5, porque con el contacto que no es **no pasa nada** —ni se
+abre ni da error— y se pierde una tarde buscándolo en otro sitio.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»

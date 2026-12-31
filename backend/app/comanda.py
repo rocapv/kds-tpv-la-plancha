@@ -27,7 +27,9 @@ import socket
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
+from . import auditoria
 from .auth import exige
 from .db import q, q1
 
@@ -213,3 +215,77 @@ def prueba_de_impresion(estacion: str, u: dict = Depends(exige("encargado"))):
                            "modificadores": [{"nombre": "si lees esto, la impresora va"}],
                            "notas": None}]}
     return {"estacion": estacion, **enviar(construir(ejemplo, estacion, ancho()), a_donde)}
+
+
+# ─────────────── El cajón portamonedas (mejora 7) ───────────────
+# El cajón no tiene cable propio: va enchufado a la impresora de tique y se abre mandándole un
+# pulso por el mismo canal por el que se le manda el papel. De ahí que viva en este módulo.
+def destino_caja() -> str:
+    """La impresora de la barra, de la que cuelga el cajón. Vacío = no hay cajón."""
+    return _ajuste("impresora_caja", "")
+
+
+def pin_cajon() -> int:
+    """Contacto del RJ-11: 2 o 5 según el fabricante. Con el que no es, no pasa nada: ni se abre ni
+    da error, que es el fallo más desesperante de montar esto."""
+    try:
+        return 5 if int(_ajuste("cajon_pin", "2")) == 5 else 2
+    except ValueError:
+        return 2
+
+
+def bytes_del_pulso() -> bytes:
+    """El pulso de apertura, generado por `python-escpos` (`cashdraw`), no a mano."""
+    if not HAY_ESCPOS:
+        raise HTTPException(503, FALTA_LA_BIBLIOTECA)
+    p = Dummy()
+    p.cashdraw(pin_cajon())
+    return p.output
+
+
+def abrir_cajon() -> dict:
+    """Abre el cajón, si hay cajón que abrir.
+
+    No mira `impresion_activa`: ese interruptor es el del papel de cocina, y un local puede querer
+    cajón sin querer comandas impresas. Lo que decide aquí es si `impresora_caja` está puesta.
+    """
+    a_donde = destino_caja()
+    if not a_donde:
+        return {"ok": False, "motivo": "no hay cajón configurado (ajuste «impresora_caja»)"}
+    if not HAY_ESCPOS:
+        return {"ok": False, "motivo": FALTA_LA_BIBLIOTECA}
+    return {**enviar(bytes_del_pulso(), a_donde), "pin": pin_cajon()}
+
+
+router_caja = APIRouter(prefix="/api/caja", tags=["caja"])
+
+
+class AperturaCajon(BaseModel):
+    motivo: str = Field(min_length=3, max_length=120)
+
+
+@router_caja.post("/cajon")
+def abrir_cajon_a_mano(d: AperturaCajon, u: dict = Depends(exige("camarero", "encargado"))):
+    """Abre el cajón sin que haya un cobro detrás: dar cambio, sacar un billete para el proveedor.
+
+    **Esta es la apertura que se audita**, y es el sentido de que exista el botón en vez de dejar
+    que cada uno tire del cajón a mano: una apertura con un cobro detrás ya está justificada en
+    `pagos`, y una sin cobro no tiene más justificación que lo que diga quien la hizo. Por eso el
+    motivo es obligatorio y queda escrito con su nombre y su hora (mejora 2).
+    """
+    resultado = abrir_cajon()
+    auditoria.apuntar(u, auditoria.CAJON_ABIERTO, "caja", None,
+                      antes="cerrado", despues="abierto a mano",
+                      detalle=d.motivo.strip())
+    if not resultado["ok"]:
+        # El apunte se hace igual aunque el cajón no responda: lo que hay que poder auditar es que
+        # alguien pidió abrirlo, no que el hardware obedeciera.
+        raise HTTPException(409, f"No se ha podido abrir el cajón: {resultado['motivo']}")
+    return resultado
+
+
+@router_caja.get("/cajon")
+def estado_del_cajon(u: dict = Depends(exige("encargado"))):
+    """Si hay cajón configurado y por dónde se abre. Lo mira quien instala el local."""
+    return {"configurado": bool(destino_caja()), "destino": destino_caja(),
+            "pin": pin_cajon(), "biblioteca": HAY_ESCPOS}

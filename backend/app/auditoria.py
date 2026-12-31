@@ -6,6 +6,7 @@ apunta lo que quita dinero de la cuenta o cambia quién manda:
   · anular una línea o un pedido entero,
   · deshacer un cobro o borrar un movimiento del cajón,
   · cambiar un precio de la carta,
+  · abrir el cajón sin que haya un cobro detrás,
   · cambiar el rol, el escalafón o el puesto de alguien, o regenerarle la contraseña,
   · cambiar un ajuste del local,
   · dar de baja un producto o un empleado,
@@ -44,6 +45,7 @@ EMPLEADO_BAJA = "empleado_baja"
 AJUSTE_CAMBIADO = "ajuste_cambiado"
 PUESTO_CAMBIADO = "puesto_cambiado"
 CONTRASENA_REGENERADA = "contrasena_regenerada"
+CAJON_ABIERTO = "cajon_abierto"
 ACCESO_FRENADO = "acceso_frenado"
 ACCESO_BLOQUEADO = "acceso_bloqueado"
 
@@ -61,6 +63,7 @@ NOMBRES = {
     AJUSTE_CAMBIADO: "Ajuste del local cambiado",
     PUESTO_CAMBIADO: "Puesto cambiado",
     CONTRASENA_REGENERADA: "Contraseña regenerada",
+    CAJON_ABIERTO: "Cajón abierto sin cobro",
     ACCESO_FRENADO: "Entrada frenada por fallos",
     ACCESO_BLOQUEADO: "Entrada bloqueada",
 }

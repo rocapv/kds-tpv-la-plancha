@@ -33,6 +33,7 @@ app.include_router(gestoria.router)             # /api/gestoria: libro de factur
 app.include_router(pasarela.router)             # /api/pasarela: cobro con tarjeta (mejora 12)
 app.include_router(modificadores.router)        # modificadores de la carta (mejora 5)
 app.include_router(comanda.router)              # /api/impresion: comanda en papel (mejora 6)
+app.include_router(comanda.router_caja)         # /api/caja: cajón portamonedas (mejora 7)
 FRONT = Path(__file__).resolve().parents[2] / "frontend"
 def estaciones_validas() -> tuple[str, ...]:
     """Las secciones de cocina viven en la tabla `estaciones` (ver 09_estaciones.sql): abrir un
@@ -612,6 +613,11 @@ async def cobrar(pid: int, d: Cobro, u: dict = Depends(exige("camarero", "encarg
         cur.execute("""INSERT INTO pagos (pedido_id, metodo, importe_cent, entregado_cent, cambio_cent)
                        VALUES (%s,%s,%s,%s,%s)""", (pid, d.metodo, total, d.entregado_cent, cambio))
         cur.execute("UPDATE pedidos SET estado='cobrado', cerrado_en=NOW() WHERE id=%s", (pid,))
+    # El cajón se abre con el cobro en efectivo y SOLO con el efectivo: con tarjeta no hay dinero
+    # que meter, y un cajón que se abre en cada cobro acaba quedándose abierto toda la tarde.
+    # No se audita, porque la apertura tiene detrás un cobro que ya está apuntado en `pagos`.
+    if d.metodo == "efectivo":
+        comanda.abrir_cajon()
     await hub.emitir("mesas")
     await hub.emitir("kds")
     await hub.emitir_publico("recogida")
@@ -1156,6 +1162,8 @@ def _registrar_pago(pid: int, metodo: str, importe: int, lineas_ids: list[int],
             marcas = ",".join(["%s"] * len(lineas_ids))
             cur.execute(f"UPDATE lineas_pedido SET pago_id=%s WHERE id IN ({marcas})",
                         (pago_id, *lineas_ids))
+        if metodo == "efectivo":
+            comanda.abrir_cajon()
         cur.execute("""SELECT COALESCE(SUM(importe_cent),0) AS pagado FROM pagos
                        WHERE pedido_id=%s""", (pid,))
         pagado = cur.fetchone()["pagado"]
@@ -1645,6 +1653,12 @@ async def abrir_caja(d: AperturaCaja, u: dict = Depends(exige("encargado"))):
         raise HTTPException(409, "La caja de hoy ya está abierta")
     q("INSERT INTO arqueos (fecha, fondo_cent, abierto_por) VALUES (%s,%s,%s)",
       (dia, d.fondo_cent, u["id"]))
+    # Al declarar el fondo hay que meterlo en el cajón, así que el cajón se abre. Va auditado
+    # porque **no hay ningún cobro detrás** (mejora 7): lo que justifica esta apertura es el arqueo,
+    # que es otra cosa, y el encargo pide dejar escrita toda apertura fuera de un cobro.
+    if comanda.abrir_cajon()["ok"]:
+        auditoria.apuntar(u, auditoria.CAJON_ABIERTO, "caja", None,
+                          antes="cerrado", despues="abierto", detalle="apertura de caja")
     await hub.emitir("caja")
     return estado_caja(dia)
 
@@ -1719,6 +1733,11 @@ async def cerrar_caja(d: CierreCaja, forzar: bool = False, u: dict = Depends(exi
                      (d.notas or "").strip() or None, u["id"], a["id"]))
         if cur.rowcount != 1:
             raise HTTPException(409, "La caja se ha cerrado desde otra pantalla")
+    # Para contar el cajón hay que abrirlo, y tampoco hay cobro detrás: se apunta igual que la
+    # apertura. Va DESPUÉS del cierre y no antes: si el cierre falla, el cajón no se ha abierto.
+    if comanda.abrir_cajon()["ok"]:
+        auditoria.apuntar(u, auditoria.CAJON_ABIERTO, "caja", None,
+                          antes="cerrado", despues="abierto", detalle=f"cierre Z {ejercicio}/{numero}")
     await hub.emitir("caja")
     return estado_caja(dia)
 
