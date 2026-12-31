@@ -292,6 +292,27 @@ def abrir_cajon() -> dict:
     return {**enviar(bytes_del_pulso(), a_donde), "pin": pin_cajon()}
 
 
+def abrir_y_apuntar(u: dict, detalle: str) -> dict:
+    """Abre el cajón POR ALGO QUE NO ES UN COBRO, y lo deja escrito pase lo que pase.
+
+    Un solo criterio para las cuatro aperturas sin venta detrás —el botón de la barra, la apertura
+    de caja, el cierre Z y un movimiento de caja—, y es el del botón: **lo auditable es que alguien
+    pidió abrirlo, no que el hardware obedeciera**. Antes tres de ellas apuntaban solo si el cajón
+    contestaba, de modo que en la configuración de fábrica, que es sin cajón, las aperturas de caja
+    no dejaban absolutamente nada. El apunte dice en `despues` si se abrió o no, que es la
+    información que faltaba, en vez de callar la apertura entera.
+
+    Un cobro en efectivo NO pasa por aquí: esa apertura ya está justificada en `pagos` y apuntarla
+    sería ruido. Lo que sí se apunta de un cobro es el cajón que falla (ver `CAJON_FALLIDO`).
+    """
+    resultado = abrir_cajon()
+    auditoria.apuntar(u, auditoria.CAJON_ABIERTO, "caja", None,
+                      antes="cerrado",
+                      despues="abierto" if resultado["ok"] else f"no se ha abierto: {resultado['motivo']}"[:200],
+                      detalle=detalle)
+    return resultado
+
+
 router_caja = APIRouter(prefix="/api/caja", tags=["caja"])
 
 
@@ -308,10 +329,7 @@ def abrir_cajon_a_mano(d: AperturaCajon, u: dict = Depends(exige("camarero", "en
     `pagos`, y una sin cobro no tiene más justificación que lo que diga quien la hizo. Por eso el
     motivo es obligatorio y queda escrito con su nombre y su hora (mejora 2).
     """
-    resultado = abrir_cajon()
-    auditoria.apuntar(u, auditoria.CAJON_ABIERTO, "caja", None,
-                      antes="cerrado", despues="abierto a mano",
-                      detalle=d.motivo.strip())
+    resultado = abrir_y_apuntar(u, d.motivo.strip())
     if not resultado["ok"]:
         # El apunte se hace igual aunque el cajón no responda: lo que hay que poder auditar es que
         # alguien pidió abrirlo, no que el hardware obedeciera.

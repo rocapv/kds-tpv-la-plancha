@@ -52,6 +52,41 @@ def ajustes(cliente, encargado, tmp_path):
 
 
 @pytest.fixture
+def caja_prestada():
+    """Deja la caja de hoy vacía para la prueba y la devuelve EXACTAMENTE como estaba.
+
+    La caja de hoy es estado compartido de toda la suite —`test_arqueo.py` firma su cierre Z y
+    `test_factura.py` la da por hecha—, así que hay que devolverla con sus columnas y sus
+    movimientos. Devolverla a medias (`estado='cerrado'` sin número de Z) tiraba `GET /api/arqueo`
+    doscientas pruebas más tarde, al formatear un `None` con `:05d`.
+    """
+    db = _db()
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    previo = db.q1("SELECT * FROM arqueos WHERE fecha=%s", (hoy,))
+    movimientos = db.q("SELECT * FROM movimientos_caja WHERE arqueo_id=%s",
+                       (previo["id"],)) if previo else ()
+
+    def _quita():
+        fila = db.q1("SELECT id FROM arqueos WHERE fecha=%s", (hoy,))
+        if fila:
+            db.q("DELETE FROM movimientos_caja WHERE arqueo_id=%s", (fila["id"],))
+            db.q("DELETE FROM arqueos WHERE id=%s", (fila["id"],))
+
+    def _devuelve(fila, tabla):
+        columnas = ", ".join(f"`{c}`" for c in fila)
+        huecos = ", ".join(["%s"] * len(fila))
+        db.q(f"INSERT INTO {tabla} ({columnas}) VALUES ({huecos})", tuple(fila.values()))
+
+    _quita()
+    yield hoy
+    _quita()
+    if previo:
+        _devuelve(previo, "arqueos")
+        for m in movimientos:
+            _devuelve(m, "movimientos_caja")
+
+
+@pytest.fixture
 def cajon(ajustes, tmp_path):
     """Un «cajón» que es un fichero: recibe exactamente los mismos bytes que el de verdad."""
     papel = tmp_path / "cajon.bin"
@@ -75,6 +110,11 @@ def _tope_auditoria():
 
 def _apuntes_del_cajon(desde):
     return _db().q("""SELECT * FROM auditoria WHERE id > %s AND accion='cajon_abierto'
+                      ORDER BY id""", (desde,))
+
+
+def _averias_del_cajon(desde):
+    return _db().q("""SELECT * FROM auditoria WHERE id > %s AND accion='cajon_fallido'
                       ORDER BY id""", (desde,))
 
 
@@ -160,7 +200,7 @@ def test_abrirlo_a_mano_exige_motivo_y_queda_escrito(cliente, camarero, cajon):
     assert len(apuntes) == 1
     assert apuntes[0]["empleado_id"] == yo["id"] and apuntes[0]["ip"] == "testclient"
     assert apuntes[0]["detalle"] == "dar cambio de 50 a la mesa 4"
-    assert apuntes[0]["despues"] == "abierto a mano"
+    assert apuntes[0]["despues"] == "abierto"
     # Sin motivo no se abre: una apertura sin cobro no tiene más justificación que lo que se diga.
     assert cliente.post("/api/caja/cajon", headers=camarero, json={}).status_code == 422
     assert cliente.post("/api/caja/cajon", headers=camarero,
@@ -176,57 +216,21 @@ def test_se_apunta_aunque_el_cajon_no_responda(cliente, camarero, ajustes):
     assert len(_apuntes_del_cajon(tope)) == 1
 
 
-def test_la_apertura_y_el_cierre_de_caja_se_auditan(cliente, encargado, camarero, cajon):
+def test_la_apertura_y_el_cierre_de_caja_se_auditan(cliente, encargado, cajon, caja_prestada):
     """Para declarar el fondo hay que meterlo, y para contar el cajón hay que abrirlo: las dos son
-    aperturas sin cobro detrás, así que las dos se apuntan.
-
-    El montaje tiene más cuidado del que parece necesario, y lo tiene por algo: la caja de hoy es
-    **estado compartido de toda la suite** —`test_arqueo.py` firma su cierre Z y `test_factura.py`
-    lo da por hecho—, así que esta prueba se la lleva prestada y tiene que devolverla EXACTAMENTE
-    como estaba, con sus columnas y sus movimientos. La primera versión la devolvía a medias
-    (`estado='cerrado'` sin número de Z) y eso tiraba `GET /api/arqueo` doscientas pruebas más
-    tarde, al formatear un `None` con `:05d`: un fallo en `test_pago_app.py` que no tenía nada que
-    ver con la caja.
-    """
-    db = _db()
-    hoy = datetime.now().strftime("%Y-%m-%d")
-    previo = db.q1("SELECT * FROM arqueos WHERE fecha=%s", (hoy,))
-    movimientos = db.q("SELECT * FROM movimientos_caja WHERE arqueo_id=%s",
-                       (previo["id"],)) if previo else ()
-
-    def _quita_la_caja_de_hoy():
-        fila = db.q1("SELECT id FROM arqueos WHERE fecha=%s", (hoy,))
-        if fila:
-            db.q("DELETE FROM movimientos_caja WHERE arqueo_id=%s", (fila["id"],))
-            db.q("DELETE FROM arqueos WHERE id=%s", (fila["id"],))
-
-    def _devuelve(fila, tabla):
-        columnas = ", ".join(f"`{c}`" for c in fila)
-        huecos = ", ".join(["%s"] * len(fila))
-        db.q(f"INSERT INTO {tabla} ({columnas}) VALUES ({huecos})", tuple(fila.values()))
-
-    _quita_la_caja_de_hoy()
+    aperturas sin cobro detrás, así que las dos se apuntan."""
     tope = _tope_auditoria()
-    try:
-        r = cliente.post("/api/arqueo/apertura", headers=encargado, json={"fondo_cent": 10000})
-        assert r.status_code == 201, r.text
-        assert [a["detalle"] for a in _apuntes_del_cajon(tope)] == ["apertura de caja"]
-        assert cajon.exists()
+    r = cliente.post("/api/arqueo/apertura", headers=encargado, json={"fondo_cent": 10000})
+    assert r.status_code == 201, r.text
+    assert [a["detalle"] for a in _apuntes_del_cajon(tope)] == ["apertura de caja"]
+    assert cajon.exists()
 
-        cierre = cliente.post("/api/arqueo/cierre?forzar=true", headers=encargado,
-                              json={"contado_cent": 10000})
-        assert cierre.status_code == 200, cierre.text
-        detalles = [a["detalle"] for a in _apuntes_del_cajon(tope)]
-        assert detalles[0] == "apertura de caja"
-        assert any(d.startswith("cierre Z") for d in detalles), detalles
-    finally:
-        # Se quita lo que ha dejado la prueba y se devuelve la fila de antes TAL CUAL, con su id,
-        # para que los movimientos que colgaban de ella sigan colgando de ella.
-        _quita_la_caja_de_hoy()
-        if previo:
-            _devuelve(previo, "arqueos")
-            for m in movimientos:
-                _devuelve(m, "movimientos_caja")
+    cierre = cliente.post("/api/arqueo/cierre?forzar=true", headers=encargado,
+                          json={"contado_cent": 10000})
+    assert cierre.status_code == 200, cierre.text
+    detalles = [a["detalle"] for a in _apuntes_del_cajon(tope)]
+    assert detalles[0] == "apertura de caja"
+    assert any(d.startswith("cierre Z") for d in detalles), detalles
 
 
 def test_solo_sala_y_gestion_abren_el_cajon(cliente, cocina, camarero, encargado):
@@ -236,3 +240,98 @@ def test_solo_sala_y_gestion_abren_el_cajon(cliente, cocina, camarero, encargado
     # El estado lo mira quien instala, que es gestión.
     assert cliente.get("/api/caja/cajon", headers=camarero).status_code == 403
     assert cliente.get("/api/caja/cajon", headers=encargado).status_code == 200
+
+
+# ─────────────── El arreglo: un solo criterio, y constancia de la avería ───────────────
+def test_sin_cajon_configurado_la_apertura_de_caja_deja_rastro(cliente, encargado, ajustes):
+    """El fallo que tenía el criterio viejo: con la configuración de FÁBRICA, que es sin cajón,
+    las aperturas de caja no dejaban absolutamente nada, porque solo se apuntaba
+    `if abrir_cajon()["ok"]`. El del botón manual era el criterio correcto y ahora rige en los
+    cuatro sitios: se apunta la petición, y el apunte dice si se abrió."""
+    ajustes(impresora_caja="")
+    tope = _tope_auditoria()
+    r = cliente.post("/api/caja/cajon", headers=encargado, json={"motivo": "dar cambio"})
+    assert r.status_code == 409, "sin cajón no se abre nada, y se dice"
+    apuntes = _apuntes_del_cajon(tope)
+    assert len(apuntes) == 1
+    assert apuntes[0]["despues"].startswith("no se ha abierto")
+    assert "no hay cajón configurado" in apuntes[0]["despues"]
+
+
+def test_un_movimiento_de_caja_abre_el_cajon_y_lo_apunta(cliente, encargado, cajon,
+                                                        caja_prestada):
+    """Era la apertura más obvia y no abría nada: su propia descripción dice «efectivo que entra o
+    sale del cajón sin ser una venta», que es literalmente el caso del botón manual."""
+    assert cliente.post("/api/arqueo/apertura", headers=encargado,
+                        json={"fondo_cent": 10000}).status_code == 201
+    tope = _tope_auditoria()
+    r = cliente.post("/api/arqueo/movimientos", headers=encargado,
+                     json={"tipo": "salida", "importe_cent": 1500, "motivo": "pago al proveedor"})
+    assert r.status_code == 201, r.text
+    assert r.json()["cajon"]["ok"] is True
+    assert cajon.exists(), "el cajón tiene que abrirse: el dinero sale de ahí"
+    apuntes = _apuntes_del_cajon(tope)
+    assert len(apuntes) == 1
+    assert apuntes[0]["detalle"] == "salida de caja: pago al proveedor"
+    assert apuntes[0]["despues"] == "abierto"
+
+
+def test_un_cobro_en_efectivo_con_el_cajon_muerto_deja_constancia(cliente, camarero, ajustes):
+    """El cobro NO falla por eso —el dinero ya está cobrado—, pero tiene que notarse.
+
+    Antes el resultado se tiraba: ni respuesta, ni auditoría, ni registro, y quien cobraba no se
+    enteraba hasta ir a meter el dinero.
+    """
+    ajustes(impresora_caja="127.0.0.1:1")       # hay cajón configurado, pero no responde
+    tope = _tope_auditoria()
+    pid = _pedido_listo(cliente, camarero)
+    r = cliente.post(f"/api/pedidos/{pid}/cobrar", headers=camarero,
+                     json={"metodo": "efectivo", "entregado_cent": 2000})
+    assert r.status_code == 200, "un cajón averiado no puede tumbar el cobro"
+    assert r.json()["cajon"]["ok"] is False and r.json()["cajon"]["motivo"]
+    averias = _averias_del_cajon(tope)
+    assert len(averias) == 1 and averias[0]["objeto_id"] == pid
+    # Y sigue sin apuntarse como apertura: esa ya está justificada en `pagos`.
+    assert len(_apuntes_del_cajon(tope)) == 0
+    _db().q("UPDATE lineas_pedido SET estado='servida' WHERE pedido_id=%s", (pid,))
+
+
+def test_sin_cajon_configurado_un_cobro_no_ensucia_la_auditoria(cliente, camarero, ajustes):
+    """En un local sin cajón serían dos apuntes por cada café."""
+    ajustes(impresora_caja="")
+    tope = _tope_auditoria()
+    pid = _pedido_listo(cliente, camarero)
+    r = cliente.post(f"/api/pedidos/{pid}/cobrar", headers=camarero,
+                     json={"metodo": "efectivo", "entregado_cent": 2000})
+    assert r.status_code == 200
+    assert r.json()["cajon"]["ok"] is False
+    assert len(_averias_del_cajon(tope)) == 0 and len(_apuntes_del_cajon(tope)) == 0
+    _db().q("UPDATE lineas_pedido SET estado='servida' WHERE pedido_id=%s", (pid,))
+
+
+def test_el_cajon_del_cobro_por_partes_no_retiene_la_transaccion(cliente, camarero, ajustes,
+                                                                 monkeypatch):
+    """La llamada estaba ENTRE el `INSERT INTO pagos` y los SELECT del cuadre, así que un cajón que
+    no contesta retenía la transacción abierta —y sus bloqueos de fila— en cada cobro por comensal.
+
+    Se comprueba por dentro: mientras el cajón se abre, el pago ya tiene que estar confirmado y
+    visible para OTRA conexión. Si volviera dentro de la transacción, esta consulta no lo vería.
+    """
+    from app import comanda as c
+    visto = {}
+    de_verdad = c.enviar
+
+    def _mirando(datos, a_donde):
+        visto["pagos_visibles"] = _db().q1(
+            "SELECT COUNT(*) AS n FROM pagos WHERE pedido_id=%s", (visto["pid"],))["n"]
+        return de_verdad(datos, a_donde)
+
+    monkeypatch.setattr(c, "enviar", _mirando)
+    ajustes(impresora_caja="127.0.0.1:1")
+    visto["pid"] = pid = _pedido_listo(cliente, camarero, cantidad=2)
+    r = cliente.post(f"/api/pedidos/{pid}/pagos", headers=camarero,
+                     json={"metodo": "efectivo", "importe_cent": 500, "entregado_cent": 500})
+    assert r.status_code == 201, r.text
+    assert visto.get("pagos_visibles") == 1, \
+        "el cajón se ha abierto con la transacción del pago todavía abierta"
+    cliente.post(f"/api/pedidos/{pid}/anular", headers=camarero)

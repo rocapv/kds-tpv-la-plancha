@@ -46,6 +46,7 @@ AJUSTE_CAMBIADO = "ajuste_cambiado"
 PUESTO_CAMBIADO = "puesto_cambiado"
 CONTRASENA_REGENERADA = "contrasena_regenerada"
 CAJON_ABIERTO = "cajon_abierto"
+CAJON_FALLIDO = "cajon_fallido"
 ACCESO_FRENADO = "acceso_frenado"
 ACCESO_BLOQUEADO = "acceso_bloqueado"
 
@@ -64,6 +65,7 @@ NOMBRES = {
     PUESTO_CAMBIADO: "Puesto cambiado",
     CONTRASENA_REGENERADA: "Contraseña regenerada",
     CAJON_ABIERTO: "Cajón abierto sin cobro",
+    CAJON_FALLIDO: "El cajón no respondió a un cobro",
     ACCESO_FRENADO: "Entrada frenada por fallos",
     ACCESO_BLOQUEADO: "Entrada bloqueada",
 }
