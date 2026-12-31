@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ejemplo de libro de facturas expedidas, para enseñárselo a la gestoría antes de que haya un
+  trimestre que mandar y para que las pruebas tengan contra qué comparar.
+
+  Los tres casos que de verdad aparecen en un mes de hostelería, y que son los que suelen romper
+  un importador escrito deprisa:
+
+   1. A2026/00041 · el ticket de siempre: factura simplificada (F2), sin destinatario, emitida el
+      mismo día de la operación. Es el 99 % del libro.
+   2. A2026/00042 · la factura completa (F1) que pide una empresa: con NIF, nombre y dirección, y
+      expedida **cuatro días después** de la operación, que es lo que pasa cuando el cliente la
+      reclama más tarde. Por eso lleva las dos fechas: el RD 1619/2012 obliga a las dos en cuanto
+      no coinciden.
+   3. A2026/00043 · una factura **sin huella**, de las anteriores a la migración 29. El esquema la
+      admite a propósito: si no, el libro de un trimestre viejo no validaría y la gestoría se
+      quedaría sin poder comprobar nada de lo anterior.
+
+  Los importes están comprobados: 57,73 + 5,77 = 63,50, y cada cuota es el 10 % de su base con el
+  redondeo que hace el sistema. Las huellas son de muestra —hexadecimal de 64 caracteres, como
+  manda el formato— y no corresponden a ninguna factura real.
+-->
+<LibroFacturasEmitidas xmlns="urn:burglarking:libro-facturas:1.0" version="1.0">
+  <Cabecera>
+    <Emisor>
+      <Nif>B00000000</Nif>
+      <Nombre>Burglar King</Nombre>
+      <Direccion>Av. de la Hamburguesa 42, 46100 Burjassot (València)</Direccion>
+    </Emisor>
+    <Periodo desde="2026-12-01" hasta="2026-12-31" />
+    <GeneradoEn>2026-12-31T19:40:12+01:00</GeneradoEn>
+  </Cabecera>
+  <Facturas>
+    <Factura pedido="1184" cobro="0">
+      <NumSerieFactura>A2026/00041</NumSerieFactura>
+      <Serie>A</Serie>
+      <Ejercicio>2026</Ejercicio>
+      <Numero>41</Numero>
+      <TipoFactura>F2</TipoFactura>
+      <FechaExpedicion>2026-12-04</FechaExpedicion>
+      <FechaOperacion>2026-12-04</FechaOperacion>
+      <Desglose>
+        <TipoImpositivo>10.00</TipoImpositivo>
+        <BaseImponible>10.00</BaseImponible>
+        <CuotaRepercutida>1.00</CuotaRepercutida>
+      </Desglose>
+      <ImporteTotal>11.00</ImporteTotal>
+      <Origen>local</Origen>
+      <Huella>3F9A21C7B04E5D6188AA0C3E7F5B91D2460E8A77C1B3F0592D4E6A8B0C1D2E3F</Huella>
+    </Factura>
+    <Factura pedido="1207" cobro="0">
+      <NumSerieFactura>A2026/00042</NumSerieFactura>
+      <Serie>A</Serie>
+      <Ejercicio>2026</Ejercicio>
+      <Numero>42</Numero>
+      <TipoFactura>F1</TipoFactura>
+      <FechaExpedicion>2026-12-15</FechaExpedicion>
+      <FechaOperacion>2026-12-11</FechaOperacion>
+      <Destinatario>
+        <Nif>B12345678</Nif>
+        <Nombre>Obres Ortiz SL</Nombre>
+        <Direccion>C/ del Taulell 7, 46100 Burjassot (València)</Direccion>
+      </Destinatario>
+      <Desglose>
+        <TipoImpositivo>10.00</TipoImpositivo>
+        <BaseImponible>40.91</BaseImponible>
+        <CuotaRepercutida>4.09</CuotaRepercutida>
+      </Desglose>
+      <ImporteTotal>45.00</ImporteTotal>
+      <Origen>local</Origen>
+      <Huella>8C14D6E2A907B3F5401E8D2C6B9A7F03E5D1C8B4A26F093D7E1B5C8A403F2D69</Huella>
+    </Factura>
+    <Factura pedido="1219" cobro="318">
+      <NumSerieFactura>A2026/00043</NumSerieFactura>
+      <Serie>A</Serie>
+      <Ejercicio>2026</Ejercicio>
+      <Numero>43</Numero>
+      <TipoFactura>F2</TipoFactura>
+      <FechaExpedicion>2026-12-22</FechaExpedicion>
+      <FechaOperacion>2026-12-22</FechaOperacion>
+      <Desglose>
+        <TipoImpositivo>10.00</TipoImpositivo>
+        <BaseImponible>6.82</BaseImponible>
+        <CuotaRepercutida>0.68</CuotaRepercutida>
+      </Desglose>
+      <ImporteTotal>7.50</ImporteTotal>
+      <Origen>app</Origen>
+    </Factura>
+  </Facturas>
+  <Totales>
+    <Facturas>3</Facturas>
+    <BaseImponible>57.73</BaseImponible>
+    <CuotaRepercutida>5.77</CuotaRepercutida>
+    <ImporteTotal>63.50</ImporteTotal>
+  </Totales>
+</LibroFacturasEmitidas>

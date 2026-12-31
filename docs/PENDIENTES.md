@@ -383,3 +383,27 @@ visión por CCTV cuelga de ello, no para que nadie de este chat lo coja.
   faltaban por no haberse republicado, no por nada del código; entraron solas al pasar
   `publicar.sh` por los dos docroots. Comprobado en el disco de Raspa, no supuesto.)
 
+## Libro de facturas para la gestoría (31/12/2026, mejora 11)
+
+Hecho: `GET /api/gestoria/libro`, `/libro.csv` y `/libro.xml` sacan el libro registro de facturas
+expedidas de un periodo, con el esquema (`backend/app/esquemas/libro_facturas.xsd`) servido por la
+misma puerta y un ejemplo al lado. Lo que quedó fuera, dicho antes de que alguien lo suponga:
+
+- **El tipo de IVA no está guardado en la factura.** `facturas` congela base y cuota, pero no el
+  porcentaje, así que el libro lo **deduce** probando los tipos legales contra esas dos cifras
+  (`gestoria._tipo_impositivo`). Dividir cuota entre base da números que no existen: una factura de
+  11,50 € al 10 % guarda base 10,45 y cuota 1,05, y esa división sale al 10,05 %, que lo rechaza
+  cualquier programa de contabilidad. Funciona y está probado, pero sigue siendo una
+  reconstrucción: lo que corresponde es una columna `iva_pct` en `facturas` rellenada al emitir, y
+  eso toca `facturacion.py`, que en el reparto de hoy era de otro agente.
+- **Un solo tipo impositivo por factura.** El esquema admite un `Desglose` y no varios, porque la
+  tabla guarda una base y una cuota. El día que haya una factura con dos tipos (alcohol al 21 %
+  aparte) hay que tocar las dos cosas a la vez, esquema y tabla.
+- **`lxml` no está en `requirements-dev.txt`.** La prueba que valida el XML contra el esquema lo
+  necesita, y en Raspa está en los paquetes del sistema, así que corre de verdad. En una máquina
+  sin él la prueba se **salta** en vez de fallar, que es justo lo que no debe hacer una prueba de
+  validación. Falta añadir `lxml` a ese fichero, que lo escriben todos y hoy no se ha tocado.
+- **El libro no tiene pantalla.** Se pide por la API y se descarga desde ahí; no se ha creado
+  página en `frontend/` porque el «hecho =» de la mejora no la pedía y en este proyecto no se
+  crean páginas sin permiso.
+

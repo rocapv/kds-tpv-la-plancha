@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Esquema del libro de facturas expedidas que el local manda a la gestoría.
+
+  Qué fija este fichero y por qué existe: un CSV no se puede comprobar. Si falta una columna, si
+  una fecha viene en formato americano o si un importe trae tres decimales, el error no aparece
+  aquí sino tres pasos más tarde, en el programa de contabilidad de otra persona, y entonces ya no
+  se sabe de quién es la culpa. Con esquema, lo que sale del local o cuadra o no sale.
+
+  Qué NO es: ni el SII ni Verifactu. Los campos son los que enumera el artículo 63 del Reglamento
+  del IVA (RD 1624/1992) para el libro registro de facturas expedidas —número y serie, fecha de
+  expedición, fecha de la operación cuando no coincide, destinatario, base imponible, tipo y cuota—
+  más la huella del RD 1007/2023, que el libro no pide pero que permite a quien recibe el fichero
+  comprobar que cada línea es la factura que se emitió y no una copia retocada por el camino.
+
+  Decisiones que conviene no deshacer sin pensarlas:
+
+   · Los importes son `xs:decimal` con DOS decimales exactos y punto decimal. En el CSV se escribe
+     con coma, que es lo que espera una hoja de cálculo española; en XML la coma no es un número.
+   · `TipoImpositivo` también va con dos decimales (10.00) y no como entero: hay tipos con decimal
+     en otros sectores, y un campo que un día tenga que decir 5.50 es mejor que nazca sabiendo.
+   · `Huella` es opcional. Las facturas emitidas antes de la migración 29 no tienen ninguna, y
+     obligar a ponerla haría que el libro de un trimestre antiguo no validara. Lo que no se admite
+     es una huella a medias: si viene, tiene que ser SHA-256 en hexadecimal y mayúsculas.
+   · `FechaOperacion` es opcional por lo mismo, pero en cuanto difiere de la de expedición el
+     Reglamento obliga a decirla, y el generador la escribe siempre que está guardada.
+   · `Destinatario` solo aparece en las facturas completas (F1). Una factura simplificada —el
+     ticket— no lleva destinatario, y exigirlo convertiría cada ticket en un dato personal que el
+     local no tiene por qué pedir ni guardar.
+   · El espacio de nombres es un URN y no una dirección http: un espacio de nombres identifica, no
+     se descarga. Con una URL, antes o después algún validador intenta ir a buscarla, y el local
+     trabaja sin salida a internet.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:burglarking:libro-facturas:1.0"
+           targetNamespace="urn:burglarking:libro-facturas:1.0"
+           elementFormDefault="qualified"
+           attributeFormDefault="unqualified"
+           version="1.0">
+
+  <!-- ─────────────── Tipos simples ─────────────── -->
+  <xs:simpleType name="Importe">
+    <xs:annotation><xs:documentation>Euros con dos decimales exactos, punto decimal.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="2"/>
+      <xs:totalDigits value="15"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Porcentaje">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="2"/>
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Nif">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="20"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Texto">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="200"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Serie">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Z]"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="NumSerieFactura">
+    <xs:annotation><xs:documentation>Serie, ejercicio y número: A2026/00042.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Z][0-9]{4}/[0-9]{5,10}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TipoFactura">
+    <xs:annotation><xs:documentation>F1 = completa, F2 = simplificada (ticket).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="F1"/>
+      <xs:enumeration value="F2"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Origen">
+    <xs:annotation><xs:documentation>Dónde se pidió: en el local o desde el teléfono del cliente.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="local"/>
+      <xs:enumeration value="app"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Huella">
+    <xs:annotation><xs:documentation>SHA-256 en hexadecimal y mayúsculas (RD 1007/2023).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9A-F]{64}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ─────────────── Tipos complejos ─────────────── -->
+  <xs:complexType name="Emisor">
+    <xs:sequence>
+      <xs:element name="Nif" type="Nif"/>
+      <xs:element name="Nombre" type="Texto"/>
+      <xs:element name="Direccion" type="Texto" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Destinatario">
+    <xs:sequence>
+      <xs:element name="Nif" type="Nif" minOccurs="0"/>
+      <xs:element name="Nombre" type="Texto" minOccurs="0"/>
+      <xs:element name="Direccion" type="Texto" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Periodo">
+    <xs:attribute name="desde" type="xs:date" use="required"/>
+    <xs:attribute name="hasta" type="xs:date" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="Cabecera">
+    <xs:sequence>
+      <xs:element name="Emisor" type="Emisor"/>
+      <xs:element name="Periodo" type="Periodo"/>
+      <xs:element name="GeneradoEn" type="xs:dateTime"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Desglose">
+    <xs:annotation>
+      <xs:documentation>
+        Un solo tipo por factura. En hostelería todo va al tipo reducido del 10 % (Ley 37/1992), y
+        el sistema congela una sola base y una sola cuota por factura, así que un desglose con
+        varios tipos diría algo que la tabla no sabe. El día que haga falta (una factura con
+        alcohol al 21 % aparte) se cambia a `maxOccurs="unbounded"` y el esquema sigue valiendo
+        para lo que ya se emitió.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="TipoImpositivo" type="Porcentaje"/>
+      <xs:element name="BaseImponible" type="Importe"/>
+      <xs:element name="CuotaRepercutida" type="Importe"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Factura">
+    <xs:sequence>
+      <xs:element name="NumSerieFactura" type="NumSerieFactura"/>
+      <xs:element name="Serie" type="Serie"/>
+      <xs:element name="Ejercicio" type="xs:gYear"/>
+      <xs:element name="Numero" type="xs:positiveInteger"/>
+      <xs:element name="TipoFactura" type="TipoFactura"/>
+      <xs:element name="FechaExpedicion" type="xs:date"/>
+      <xs:element name="FechaOperacion" type="xs:date" minOccurs="0"/>
+      <xs:element name="Destinatario" type="Destinatario" minOccurs="0"/>
+      <xs:element name="Desglose" type="Desglose"/>
+      <xs:element name="ImporteTotal" type="Importe"/>
+      <xs:element name="Origen" type="Origen"/>
+      <xs:element name="Huella" type="Huella" minOccurs="0"/>
+    </xs:sequence>
+    <!-- Referencias internas del local: permiten que la gestoría pregunte por una factura
+         concreta sin tener que adivinar a qué cuenta correspondía. `cobro` vale 0 cuando la
+         factura cubre la cuenta entera. -->
+    <xs:attribute name="pedido" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="cobro" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="Facturas">
+    <xs:sequence>
+      <xs:element name="Factura" type="Factura" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Totales">
+    <xs:sequence>
+      <xs:element name="Facturas" type="xs:nonNegativeInteger"/>
+      <xs:element name="BaseImponible" type="Importe"/>
+      <xs:element name="CuotaRepercutida" type="Importe"/>
+      <xs:element name="ImporteTotal" type="Importe"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- ─────────────── Raíz ─────────────── -->
+  <xs:element name="LibroFacturasEmitidas">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Cabecera" type="Cabecera"/>
+        <xs:element name="Facturas" type="Facturas"/>
+        <xs:element name="Totales" type="Totales"/>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>
