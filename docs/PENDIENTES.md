@@ -233,6 +233,35 @@ precio de la línea**, con `auditoria.apuntar(u, "descuento_aplicado", "lineas_p
 Lo más cerca que hay hoy de «invitar» es anular la línea o el pedido entero, y eso sí se apunta con
 su importe, que es justo lo que hay que poder mirar al cuadrar un turno.
 
+## Copia cifrada y fuera: lo comprobado y lo que no (31/12/2026, mejora 3)
+
+`deploy/qa_copias.sh` hace la ida y vuelta completa contra Raspa y pasa: la copia sale cifrada (no
+queda ni un byte en claro en el equipo), no se puede leer sin la privada —ni a ojo, ni con `zcat`,
+ni con otra clave privada—, llega al destino de fuera, vuelve, se descifra y el volcado es idéntico
+byte a byte al de la base; y la restauración entera cuadra en filas, en dinero y en la huella de las
+facturas. Al terminar borra la base de prueba y el directorio.
+
+**Lo que no está comprobado con una ejecución de verdad: el envío por SSH.** `KDS_COPIA_FUERA` admite
+dos formas, `usuario@maquina:ruta` (tar por la tubería de SSH) y una ruta del sistema de ficheros
+(otro disco o un NAS montado). La prueba ejercita la segunda de punta a punta; la primera no, porque
+Raspa no puede abrir SSH contra sí misma (`roca@localhost: Permission denied (publickey)`) y mandar
+una copia de prueba a otra máquina se sale de lo autorizado. Queda, pues, con la sintaxis revisada y
+sin recorrer. **Antes de ponerlo en un local, hacer una copia a mano al destino real y restaurarla**:
+es una línea de `tar | ssh`, pero no está medida.
+
+Tres cosas más que conviene saber:
+
+- **Si se pierde la clave privada, las copias no valen nada.** Es el precio de que no viva en el
+  equipo del bar. `copia.sh claves` lo dice al crearla y pide guardarla en dos sitios distintos.
+- `copia.sh estado` avisa mientras la privada siga en el equipo, que es el fallo típico: crear el
+  par y no llegar a sacarla de allí.
+- **El envío manda siempre todo el directorio, no solo lo nuevo.** Con la incremental cada hora de
+  servicio, eso reenvía también las cuatro completas que ya estaban allí. Se ha dejado así a
+  propósito: mandar solo lo que falta exige llevar la cuenta de lo ya enviado, y una copia de
+  seguridad que deja de mandar en silencio por un fallo en esa cuenta es mucho peor que una que
+  manda de más. Si algún día el enlace lo nota (una completa son cientos de KB), lo que hay que
+  hacer es usar `rsync`, que salta solo lo que no ha cambiado, y comprobarlo con `qa_copias.sh`.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»
