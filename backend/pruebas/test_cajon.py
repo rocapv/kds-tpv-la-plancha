@@ -33,7 +33,7 @@ def _comanda():
 
 
 @pytest.fixture
-def ajustes(cliente, encargado, tmp_path):
+def ajustes(cliente, encargado, tmp_path, monkeypatch):
     previos = {}
 
     def poner(**kv):
@@ -45,7 +45,9 @@ def ajustes(cliente, encargado, tmp_path):
 
     # El «cajón» de estas pruebas es un fichero, y desde el arreglo de la mejora 6 un destino de
     # fichero solo vale dentro de `impresion_carpeta`: hay que declararla.
-    poner(impresion_carpeta=str(tmp_path))
+    # La carpeta de comandas es una variable del ENTORNO, no un ajuste: es una guarda contra lo
+    # que puede poner quien edita los ajustes, así que no puede vivir en la tabla que vigila.
+    monkeypatch.setenv("KDS_IMPRESION_CARPETA", str(tmp_path))
     yield poner
     for clave, valor in previos.items():
         cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": valor})
@@ -208,12 +210,19 @@ def test_abrirlo_a_mano_exige_motivo_y_queda_escrito(cliente, camarero, cajon):
 
 
 def test_se_apunta_aunque_el_cajon_no_responda(cliente, camarero, ajustes):
-    """Lo que hay que poder auditar es que alguien PIDIÓ abrirlo, no que el hardware obedeciera."""
+    """Lo que hay que poder auditar es que alguien PIDIÓ abrirlo, no que el hardware obedeciera.
+
+    El apunte va con el verbo «no se abrió» y no con «abierto»: con el mismo verbo para las dos
+    cosas, el renglón de la auditoría se leía «Cajón abierto sin cobro» con un `despues` que decía
+    «no se ha abierto», o sea contradiciéndose consigo mismo. Quien audita lee el verbo.
+    """
     ajustes(impresora_caja="127.0.0.1:1")      # puerto donde no escucha nadie
     tope = _tope_auditoria()
     r = cliente.post("/api/caja/cajon", headers=camarero, json={"motivo": "probando el cajon"})
     assert r.status_code == 409, r.text
-    assert len(_apuntes_del_cajon(tope)) == 1
+    assert len(_apuntes_del_cajon(tope)) == 0, "no se abrió: no puede constar como abierto"
+    fallidos = _averias_del_cajon(tope)
+    assert len(fallidos) == 1 and fallidos[0]["detalle"] == "probando el cajon"
 
 
 def test_la_apertura_y_el_cierre_de_caja_se_auditan(cliente, encargado, cajon, caja_prestada):
@@ -252,10 +261,11 @@ def test_sin_cajon_configurado_la_apertura_de_caja_deja_rastro(cliente, encargad
     tope = _tope_auditoria()
     r = cliente.post("/api/caja/cajon", headers=encargado, json={"motivo": "dar cambio"})
     assert r.status_code == 409, "sin cajón no se abre nada, y se dice"
-    apuntes = _apuntes_del_cajon(tope)
-    assert len(apuntes) == 1
+    apuntes = _averias_del_cajon(tope)
+    assert len(apuntes) == 1, "la petición tiene que quedar escrita aunque no haya cajón"
     assert apuntes[0]["despues"].startswith("no se ha abierto")
     assert "no hay cajón configurado" in apuntes[0]["despues"]
+    assert len(_apuntes_del_cajon(tope)) == 0
 
 
 def test_un_movimiento_de_caja_abre_el_cajon_y_lo_apunta(cliente, encargado, cajon,
@@ -335,3 +345,69 @@ def test_el_cajon_del_cobro_por_partes_no_retiene_la_transaccion(cliente, camare
     assert visto.get("pagos_visibles") == 1, \
         "el cajón se ha abierto con la transacción del pago todavía abierta"
     cliente.post(f"/api/pedidos/{pid}/anular", headers=camarero)
+
+
+# ─────────────── El arreglo 2: el cajón tampoco sobre el bucle de eventos ───────────────
+@pytest.mark.parametrize("como", [
+    ("cobro en efectivo", "cobrar"),
+    ("cobro por partes", "pagos"),
+    ("apertura de caja", "apertura"),
+    ("movimiento de caja", "movimiento"),
+    ("cierre Z", "cierre"),
+    ("botón manual", "manual"),
+])
+def test_el_cajon_no_se_abre_sobre_el_bucle_de_eventos(cliente, camarero, encargado, ajustes,
+                                                      caja_prestada, monkeypatch, como):
+    """El fallo que quedaba vivo después del primer arreglo, y el peor de los dos.
+
+    «El socket ya no corre sobre el bucle de eventos» valía solo para el papel de cocina. El cajón
+    usa el MISMO `enviar()` → `_a_red()` —resolución de nombre sin reloj y hasta tres segundos de
+    espera— y se llamaba en línea desde seis rutas `async def`. Y es peor que lo del papel porque
+    **cobrar en efectivo pasa muchísimo más que imprimir una comanda**: con `impresora_caja`
+    apuntando a una máquina que traga paquetes sin contestar, cada cobro paraba el servicio entero
+    —el KDS, los demás camareros, el monitor de la barra— tres segundos.
+
+    Se comprueban los SEIS caminos, y como en la prueba de la impresión no se miran nombres de
+    hilo, sino la única propiedad que importa: en el hilo donde se abre el socket no puede haber un
+    bucle de eventos corriendo.
+    """
+    import asyncio
+
+    from app import comanda as c
+    nombre, cual = como
+    visto = {}
+
+    def _finge_red(host, puerto, datos, espera=3.0):
+        try:
+            asyncio.get_running_loop()
+            visto["sobre_el_bucle"] = True
+        except RuntimeError:
+            visto["sobre_el_bucle"] = False
+
+    monkeypatch.setattr(c, "_a_red", _finge_red)
+    ajustes(impresora_caja="10.0.0.9:9100")
+
+    if cual == "manual":
+        cliente.post("/api/caja/cajon", headers=camarero, json={"motivo": "dar cambio"})
+    elif cual in ("cobrar", "pagos"):
+        pid = _pedido_listo(cliente, camarero, cantidad=2)
+        if cual == "cobrar":
+            cliente.post(f"/api/pedidos/{pid}/cobrar", headers=camarero,
+                         json={"metodo": "efectivo", "entregado_cent": 5000})
+            _db().q("UPDATE lineas_pedido SET estado='servida' WHERE pedido_id=%s", (pid,))
+        else:
+            cliente.post(f"/api/pedidos/{pid}/pagos", headers=camarero,
+                         json={"metodo": "efectivo", "importe_cent": 500, "entregado_cent": 500})
+            cliente.post(f"/api/pedidos/{pid}/anular", headers=camarero)
+    else:
+        assert cliente.post("/api/arqueo/apertura", headers=encargado,
+                            json={"fondo_cent": 10000}).status_code == 201
+        if cual == "movimiento":
+            cliente.post("/api/arqueo/movimientos", headers=encargado,
+                         json={"tipo": "salida", "importe_cent": 100, "motivo": "proveedor"})
+        elif cual == "cierre":
+            cliente.post("/api/arqueo/cierre?forzar=true", headers=encargado,
+                         json={"contado_cent": 10000})
+
+    assert visto.get("sobre_el_bucle") is False, \
+        f"el cajón del «{nombre}» se ha abierto sobre el bucle de eventos"

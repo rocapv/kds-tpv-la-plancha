@@ -65,7 +65,7 @@ NOMBRES = {
     PUESTO_CAMBIADO: "Puesto cambiado",
     CONTRASENA_REGENERADA: "Contraseña regenerada",
     CAJON_ABIERTO: "Cajón abierto sin cobro",
-    CAJON_FALLIDO: "El cajón no respondió a un cobro",
+    CAJON_FALLIDO: "El cajón no se abrió",
     ACCESO_FRENADO: "Entrada frenada por fallos",
     ACCESO_BLOQUEADO: "Entrada bloqueada",
 }

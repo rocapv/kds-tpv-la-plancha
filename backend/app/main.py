@@ -603,7 +603,7 @@ def imprimir_por_estacion(pid: int, ids: list[int]) -> list[dict]:
     return salidas
 
 
-def _cajon_del_cobro(u: dict, pid: int, metodo: str) -> dict | None:
+async def _cajon_del_cobro(u: dict, pid: int, metodo: str) -> dict | None:
     """Abre el cajón tras un cobro en efectivo, FUERA de la transacción, y deja constancia si falla.
 
     Dos cosas que se arreglan aquí y conviene no deshacer:
@@ -622,7 +622,12 @@ def _cajon_del_cobro(u: dict, pid: int, metodo: str) -> dict | None:
     """
     if metodo != "efectivo":
         return None
-    resultado = comanda.abrir_cajon()
+    # A UN HILO, por lo mismo que la impresión: el cajón usa el MISMO socket, con resolución de
+    # nombre sin reloj y hasta tres segundos de espera. Y esto es peor que lo del papel, porque
+    # cobrar en efectivo pasa muchísimo más que imprimir una comanda: con `impresora_caja`
+    # apuntando a una máquina que traga paquetes sin contestar, cada cobro paraba el servicio
+    # entero —el KDS, los demás camareros, el monitor de la barra— tres segundos.
+    resultado = await asyncio.to_thread(comanda.abrir_cajon)
     if not resultado["ok"] and comanda.destino_caja():
         auditoria.apuntar(u, auditoria.CAJON_FALLIDO, "pedidos", pid,
                           antes="cerrado", despues="no responde",
@@ -654,7 +659,7 @@ async def cobrar(pid: int, d: Cobro, u: dict = Depends(exige("camarero", "encarg
         cur.execute("UPDATE pedidos SET estado='cobrado', cerrado_en=NOW() WHERE id=%s", (pid,))
     # El cajón se abre con el cobro en efectivo y SOLO con el efectivo: con tarjeta no hay dinero
     # que meter, y un cajón que se abre en cada cobro acaba quedándose abierto toda la tarde.
-    cajon = _cajon_del_cobro(u, pid, d.metodo)
+    cajon = await _cajon_del_cobro(u, pid, d.metodo)
     await hub.emitir("mesas")
     await hub.emitir("kds")
     await hub.emitir_publico("recogida")
@@ -1167,7 +1172,7 @@ async def anadir_pago(pid: int, d: NuevoPago, u: dict = Depends(exige("camarero"
 
     _registrar_pago(pid, d.metodo, importe, [l["id"] for l in lineas], d.concepto,
                     d.entregado_cent)
-    cajon = _cajon_del_cobro(u, pid, d.metodo)
+    cajon = await _cajon_del_cobro(u, pid, d.metodo)
     await hub.emitir("mesas")
     await hub.emitir_publico("mostrador")      # lo que queda por pagar cambia en la barra
     return {**pedido_completo(pid), "cajon": cajon}
@@ -1244,7 +1249,7 @@ async def cobrar_a_comensal(pid: int, cid: int, d: CobroDeComensal,
     plan = cuenta.cobro_de(pid, cid, d.con_compartido)
     pago_id = _registrar_pago(pid, d.metodo, plan["importe_cent"], plan["lineas"],
                               plan["concepto"], d.entregado_cent, comensal_id=cid)
-    cajon = _cajon_del_cobro(u, pid, d.metodo)
+    cajon = await _cajon_del_cobro(u, pid, d.metodo)
     await hub.emitir("mesas")
     return {"pago_id": pago_id, "importe_cent": plan["importe_cent"],
             "concepto": plan["concepto"], "cuenta": cuenta.resumen(pid), "cajon": cajon}
@@ -1697,7 +1702,7 @@ async def abrir_caja(d: AperturaCaja, u: dict = Depends(exige("encargado"))):
       (dia, d.fondo_cent, u["id"]))
     # Al declarar el fondo hay que meterlo en el cajón, así que el cajón se abre, y queda apuntado
     # CONTESTE O NO el hardware: lo auditable es que se pidió abrirlo (`comanda.abrir_y_apuntar`).
-    comanda.abrir_y_apuntar(u, "apertura de caja")
+    await asyncio.to_thread(comanda.abrir_y_apuntar, u, "apertura de caja")
     await hub.emitir("caja")
     return estado_caja(dia)
 
@@ -1718,7 +1723,8 @@ async def anotar_movimiento(d: MovimientoCaja, u: dict = Depends(exige("camarero
     # ser una venta. Así que lo abre y lo apunta igual que los demás. Antes no hacía ni lo uno ni lo
     # otro, y el camarero anotaba el movimiento con el cajón cerrado para luego pulsar otro botón y
     # teclear el mismo motivo por segunda vez.
-    cajon = comanda.abrir_y_apuntar(u, f"{d.tipo} de caja: {d.motivo.strip()}")
+    cajon = await asyncio.to_thread(comanda.abrir_y_apuntar, u,
+                                    f"{d.tipo} de caja: {d.motivo.strip()}")
     await hub.emitir("caja")
     return {**estado_caja(_hoy()), "cajon": cajon}
 
@@ -1779,7 +1785,7 @@ async def cerrar_caja(d: CierreCaja, forzar: bool = False, u: dict = Depends(exi
             raise HTTPException(409, "La caja se ha cerrado desde otra pantalla")
     # Para contar el cajón hay que abrirlo, y tampoco hay cobro detrás. Va DESPUÉS del cierre y no
     # antes: si el cierre falla, el cajón no se ha abierto.
-    comanda.abrir_y_apuntar(u, f"cierre Z {ejercicio}/{numero}")
+    await asyncio.to_thread(comanda.abrir_y_apuntar, u, f"cierre Z {ejercicio}/{numero}")
     await hub.emitir("caja")
     return estado_caja(dia)
 

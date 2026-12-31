@@ -306,9 +306,14 @@ def abrir_y_apuntar(u: dict, detalle: str) -> dict:
     sería ruido. Lo que sí se apunta de un cobro es el cajón que falla (ver `CAJON_FALLIDO`).
     """
     resultado = abrir_cajon()
-    auditoria.apuntar(u, auditoria.CAJON_ABIERTO, "caja", None,
-                      antes="cerrado",
-                      despues="abierto" if resultado["ok"] else f"no se ha abierto: {resultado['motivo']}"[:200],
+    # El verbo cambia según lo que haya pasado, y no es cosmético: con `CAJON_ABIERTO` para las dos
+    # cosas, la auditoría se leía «Cajón abierto sin cobro» con un `despues` que decía «no se ha
+    # abierto», o sea que el renglón se contradecía consigo mismo. Quien audita lee el verbo.
+    auditoria.apuntar(u,
+                      auditoria.CAJON_ABIERTO if resultado["ok"] else auditoria.CAJON_FALLIDO,
+                      "caja", None, antes="cerrado",
+                      despues="abierto" if resultado["ok"]
+                              else f"no se ha abierto: {resultado['motivo']}"[:200],
                       detalle=detalle)
     return resultado
 
@@ -320,6 +325,10 @@ class AperturaCajon(BaseModel):
     motivo: str = Field(min_length=3, max_length=120)
 
 
+# Estas dos rutas son `def` y no `async def`, y así tienen que quedarse: FastAPI corre una ruta
+# síncrona en su propio hilo, así que el socket del cajón no toca el bucle de eventos. Pasarlas a
+# `async def` sin más las metería en el bucle y volvería a parar el servicio entero mientras una
+# impresora apagada no contesta, que es el fallo que se arregló en los seis sitios de `main.py`.
 @router_caja.post("/cajon")
 def abrir_cajon_a_mano(d: AperturaCajon, u: dict = Depends(exige("camarero", "encargado"))):
     """Abre el cajón sin que haya un cobro detrás: dar cambio, sacar un billete para el proveedor.
