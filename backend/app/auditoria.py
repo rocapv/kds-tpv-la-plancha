@@ -6,19 +6,28 @@ apunta lo que quita dinero de la cuenta o cambia quién manda:
   · anular una línea o un pedido entero,
   · deshacer un cobro o borrar un movimiento del cajón,
   · cambiar un precio de la carta,
-  · cambiar el rol o el escalafón de alguien,
+  · cambiar el rol, el escalafón o el puesto de alguien, o regenerarle la contraseña,
+  · cambiar un ajuste del local,
   · dar de baja un producto o un empleado,
   · y, desde la mejora 4, los frenos y bloqueos del acceso.
 
 **Quién** sale de la sesión, nunca del cuerpo de la petición: `apuntar()` recibe el `u` que
 devuelve `auth.usuario()`, con su empleado y su IP ya dentro.
 
-**Si el apunte falla, la operación falla.** No se envuelve en un `try` que se trague el error: una
-anulación que no se puede registrar no se debe poder hacer, porque si no la manera de anular sin
-dejar rastro sería tumbar el registro. Es una tabla en la misma base y la misma transacción de red
-que el resto; si esa escritura falla, el servicio ya está roto por otro sitio.
+**El apunte no es atómico, y conviene decirlo sin adornos.** `db.q()` abre su propia conexión y
+confirma al salir, así que cuando se llama a `apuntar()` la operación ya está confirmada: si el
+INSERT del apunte fallara, el dato se habría ido sin dejar renglón. No se envuelve en un `try` que
+se trague el error —así, al menos, la petición termina en 500 y alguien se entera—, pero eso no es
+lo mismo que atomicidad y no hay que venderlo como tal.
+
+Hacerlo atómico de verdad significa pasar la operación y su apunte por una misma `conn()`, y eso
+es reescribir los nueve sitios que hoy usan `q()` suelto; está apuntado en `docs/PENDIENTES.md`.
+Mientras tanto, la ventana es esta: una caída de MariaDB justo entre el UPDATE y el INSERT. Es
+estrecha, pero existe.
 """
 from datetime import datetime
+
+from fastapi import HTTPException
 
 from .db import q, q1
 
@@ -32,6 +41,9 @@ PRECIO_CAMBIADO = "precio_cambiado"
 ROL_CAMBIADO = "rol_cambiado"
 PRODUCTO_BAJA = "producto_baja"
 EMPLEADO_BAJA = "empleado_baja"
+AJUSTE_CAMBIADO = "ajuste_cambiado"
+PUESTO_CAMBIADO = "puesto_cambiado"
+CONTRASENA_REGENERADA = "contrasena_regenerada"
 ACCESO_FRENADO = "acceso_frenado"
 ACCESO_BLOQUEADO = "acceso_bloqueado"
 
@@ -46,6 +58,9 @@ NOMBRES = {
     ROL_CAMBIADO: "Rol o escalafón cambiado",
     PRODUCTO_BAJA: "Producto dado de baja",
     EMPLEADO_BAJA: "Empleado dado de baja",
+    AJUSTE_CAMBIADO: "Ajuste del local cambiado",
+    PUESTO_CAMBIADO: "Puesto cambiado",
+    CONTRASENA_REGENERADA: "Contraseña regenerada",
     ACCESO_FRENADO: "Entrada frenada por fallos",
     ACCESO_BLOQUEADO: "Entrada bloqueada",
 }
@@ -94,7 +109,17 @@ def consultar(fecha: str | None = None, empleado_id: int | None = None,
     """
     limite = max(1, min(int(limite), 1000))
     dia = fecha or datetime.now().strftime("%Y-%m-%d")
-    donde, args = ["DATE(a.cuando)=%s"], [dia]
+    # La fecha se valida aquí y no se deja llegar a la base: viene de la barra de direcciones, y
+    # una cadena cualquiera dentro de un `DATE(...)=` no es un fallo de seguridad (va como
+    # parámetro) pero sí una consulta que no devuelve nada sin decir por qué.
+    try:
+        dia = datetime.strptime(dia, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(422, "La fecha se escribe como aaaa-mm-dd")
+    # Un rango en vez de `DATE(a.cuando)=%s`: envolver la columna en una función impide a MariaDB
+    # usar `ix_cuando`, así que con un año de apuntes la consulta pasaba a leerse la tabla entera.
+    donde = ["a.cuando >= %s AND a.cuando < %s + INTERVAL 1 DAY"]
+    args = [dia, dia]
     if empleado_id:
         donde.append("a.empleado_id=%s")
         args.append(int(empleado_id))

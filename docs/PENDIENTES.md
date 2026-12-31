@@ -248,6 +248,27 @@ rotura. Lo que **no** hace, y conviene que nadie lo suponga:
   Aquí se emite siempre con dos. Comprobar la huella de un registro hecho por otro sistema obligaría
   a probar las dos formas.
 
+## Huella de las facturas: lo que queda fuera (31/12/2026, mejora 1)
+
+La cadena sella cada factura con SHA-256 de sus campos obligatorios más la huella de la anterior, con
+la fórmula oficial de la AEAT (v0.1.2, 27/08/2024), y `GET /api/facturas/cadena` señala la primera
+rotura. Lo que **no** hace, y conviene que nadie lo suponga:
+
+- **No se remite nada a la AEAT.** Esto es la cadena y el registro, no el envío. Falta el registro de
+  alta en XML, el QR tributario de la factura impresa y el alta del sistema informático de
+  facturación. El laboratorio de `docs/reto1` tiene el XML y el QR hechos a mano; portarlos es
+  trabajo, no investigación.
+- **Las facturas anteriores a la migración se quedan sin huella**, a propósito: sellarlas hoy
+  afirmaría una integridad que entonces no existía, y encadenarlas obligaría a resellar las de
+  después. La verificación las cuenta aparte y dice desde qué factura empieza la cadena. En una
+  instalación nueva son cero.
+- **No hay factura rectificativa**, que sigue siendo la única salida cuando una factura emitida está
+  mal (ya estaba apuntado más abajo). Con la cadena puesta esto importa más, no menos: ahora
+  corregir una factura a mano se nota, y lo que hay que ofrecer en su lugar todavía no existe.
+- **El importe con uno o con dos decimales da huellas distintas y las dos son válidas** para la AEAT.
+  Aquí se emite siempre con dos. Comprobar la huella de un registro hecho por otro sistema obligaría
+  a probar las dos formas.
+
 ## Auditoría: lo que queda fuera (31/12/2026, mejora 2)
 
 El registro de auditoría (`30_auditoria.sql`, `app/auditoria.py`) apunta anulación de línea,
@@ -261,6 +282,14 @@ precio de la línea**, con `auditoria.apuntar(u, "descuento_aplicado", "lineas_p
 
 Lo más cerca que hay hoy de «invitar» es anular la línea o el pedido entero, y eso sí se apunta con
 su importe, que es justo lo que hay que poder mirar al cuadrar un turno.
+
+**Y el apunte no es atómico**, dicho sin adornos porque la primera versión de la cabecera de
+`auditoria.py` daba a entender que sí. `db.q()` abre su propia conexión y confirma al salir, así que
+cuando se llama a `apuntar()` la operación ya está confirmada: si fallara el INSERT del apunte, el
+dato se habría ido sin dejar renglón. No se traga el error —la petición termina en 500 y alguien se
+entera—, pero eso no es atomicidad. **Lo que falta**: pasar la operación y su apunte por una misma
+`conn()`, lo que significa reescribir los doce sitios que hoy usan `q()` suelto. La ventana real es
+una caída de MariaDB justo entre el UPDATE y el INSERT: estrecha, pero existe.
 
 ## Copia cifrada y fuera: lo comprobado y lo que no (31/12/2026, mejora 3)
 

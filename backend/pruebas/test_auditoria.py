@@ -5,6 +5,8 @@ apunte con **quién, cuándo, qué valor tenía antes y desde qué dirección**;
 por día y por empleado; y que el registro **no se pueda borrar ni cambiar**, que es lo que
 distingue una auditoría de un cuaderno.
 """
+from datetime import datetime
+
 import pytest
 
 from conftest import mesa_libre
@@ -167,6 +169,128 @@ def test_las_bajas_quedan_apuntadas(cliente, encargado):
         cliente.patch(f"/api/productos/{HAMBURGUESA}", headers=encargado, json={"activo": True})
 
 
+def test_cambiar_un_ajuste_queda_apuntado(cliente, encargado):
+    """El apunte que más falta hacía y el que faltaba.
+
+    En `ajustes` viven los umbrales del freno del acceso, el NIF del emisor —que entra en la huella
+    de las facturas— y el tipo de IVA. Sin este renglón se podía apagar el freno sin dejar rastro,
+    que es lo primero que haría quien quisiera trabajar sin que se notara.
+    """
+    antes = cliente.get("/api/ajustes", headers=encargado).json()["freno_bloqueo_fallos"]
+    try:
+        r = cliente.put("/api/ajustes/freno_bloqueo_fallos", headers=encargado,
+                        json={"valor": "999"})
+        assert r.status_code == 200, r.text
+        f = _ultimo("ajuste_cambiado")
+        assert f["objeto"] == "ajustes" and f["detalle"] == "freno_bloqueo_fallos"
+        assert f["antes"] == antes and f["despues"] == "999"
+    finally:
+        cliente.put("/api/ajustes/freno_bloqueo_fallos", headers=encargado, json={"valor": antes})
+
+
+def test_poner_el_mismo_valor_en_un_ajuste_no_apunta_nada(cliente, encargado):
+    valor = cliente.get("/api/ajustes", headers=encargado).json()["iva_pct"]
+    veces = _cuantos("ajuste_cambiado")
+    assert cliente.put("/api/ajustes/iva_pct", headers=encargado,
+                       json={"valor": valor}).status_code == 200
+    assert _cuantos("ajuste_cambiado") == veces
+
+
+def test_mover_a_alguien_de_puesto_queda_apuntado(cliente, encargado):
+    """El puesto lleva la pantalla y el rol operativo: moverlo es repartir permisos."""
+    eid = cliente.post("/api/empleados", headers=encargado,
+                       json={"nombre": "Movida", "rol": "camarero"}).json()["id"]
+    try:
+        puesto = next(p for p in cliente.get("/api/puestos", headers=encargado).json() if p["gui"])
+        r = cliente.put(f"/api/empleados/{eid}/puesto", headers=encargado,
+                        json={"puesto": puesto["clave"], "x": 10, "y": 10})
+        assert r.status_code == 200, r.text
+        f = _ultimo("puesto_cambiado")
+        assert f["objeto"] == "empleados" and f["objeto_id"] == eid
+        assert f["despues"] == puesto["nombre"] and "Movida" in f["detalle"]
+    finally:
+        cliente.delete(f"/api/empleados/{eid}", headers=encargado)
+
+
+def test_regenerar_la_contrasena_de_otro_queda_apuntado(cliente, encargado):
+    """Se excluyó como «cambio de nombre o PIN». Era un error: es poder entrar como él."""
+    eid = cliente.post("/api/empleados", headers=encargado,
+                       json={"nombre": "Clavenueva", "rol": "camarero"}).json()["id"]
+    try:
+        r = cliente.post(f"/api/empleados/{eid}/contrasena", headers=encargado)
+        assert r.status_code == 200, r.text
+        f = _ultimo("contrasena_regenerada")
+        assert f["objeto_id"] == eid and f["detalle"] == "Clavenueva"
+        # Y la contraseña nueva NO está en el apunte, faltaría más.
+        clara = r.json()["contrasena_en_claro"]
+        assert all(clara not in str(v) for v in f.values())
+    finally:
+        cliente.delete(f"/api/empleados/{eid}", headers=encargado)
+
+
+def _caja(estado: str) -> str | None:
+    """Pone la caja de hoy en ese estado y devuelve el que tenía.
+
+    Se escribe en la tabla a pelo, igual que en `test_factura.py` y por el mismo motivo: no hay ni
+    debe haber una puerta para reabrir un cierre Z. Hace falta porque `test_arqueo.py` firma el
+    cierre del día antes de llegar aquí, y un movimiento de caja solo se puede anotar con la caja
+    abierta. La prueba deja la caja como la encontró.
+    """
+    db = _db()
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    antes = db.q1("SELECT estado FROM arqueos WHERE fecha=%s", (hoy,))
+    if antes:
+        db.q("UPDATE arqueos SET estado=%s WHERE fecha=%s", (estado, hoy))
+    else:
+        jefe = db.q1("SELECT id FROM empleados ORDER BY id LIMIT 1")["id"]
+        db.q("INSERT INTO arqueos (fecha, estado, abierto_por) VALUES (%s,%s,%s)",
+             (hoy, estado, jefe))
+    return antes["estado"] if antes else None
+
+
+def test_borrar_un_movimiento_de_caja_queda_apuntado(cliente, encargado, camarero):
+    """Sacar un billete del cajón y luego borrar el renglón es mover dinero sin que se vea."""
+    db = _db()
+    previo = _caja("abierto")
+    try:
+        r = cliente.post("/api/arqueo/movimientos", headers=camarero,
+                         json={"tipo": "salida", "importe_cent": 1500,
+                               "motivo": "proveedor del hielo"})
+        assert r.status_code == 201, r.text
+        mid = db.q1("SELECT MAX(id) AS id FROM movimientos_caja")["id"]
+        assert cliente.delete(f"/api/arqueo/movimientos/{mid}",
+                              headers=encargado).status_code == 200
+        f = _ultimo("movimiento_borrado")
+        assert f["objeto_id"] == mid and f["despues"] == "borrado"
+        assert f["antes"] == "salida 15,00 €" and f["detalle"] == "proveedor del hielo"
+    finally:
+        if previo is None:
+            db.q("DELETE FROM arqueos WHERE fecha=%s", (datetime.now().strftime("%Y-%m-%d"),))
+        else:
+            db.q("UPDATE arqueos SET estado=%s WHERE fecha=%s",
+                 (previo, datetime.now().strftime("%Y-%m-%d")))
+
+
+def test_el_recalculo_de_la_carta_apunta_producto_a_producto(cliente, encargado):
+    """Un «cambiados: 21» no contesta «¿cuánto valía ESTE plato el día 14?»."""
+    antes = _cuantos("precio_cambiado")
+    precios = {p["id"]: p["precio_cent"]
+               for c in cliente.get("/api/catalogo?todo=true", headers=encargado).json()
+               for p in c["productos"]}
+    try:
+        r = cliente.post("/api/carta/precios?todos=true", headers=encargado)
+        assert r.status_code == 200, r.text
+        cambiados = r.json()["cambiados"]
+        assert _cuantos("precio_cambiado") == antes + cambiados, \
+            "tiene que haber un apunte por producto tocado, ni uno más ni uno menos"
+        if cambiados:
+            f = _ultimo("precio_cambiado")
+            assert f["detalle"] == "recálculo de la carta desde el coste"
+    finally:
+        for pid, cent in precios.items():
+            cliente.patch(f"/api/productos/{pid}", headers=encargado, json={"precio_cent": cent})
+
+
 # ─────────────── Que no se pueda tocar ───────────────
 def test_el_registro_no_se_puede_borrar_ni_cambiar(cliente, camarero):
     """«Nadie puede borrar sus propias entradas» se cumple para todos y desde cualquier sitio.
@@ -219,6 +343,16 @@ def test_el_tope_de_la_consulta_no_se_puede_reventar(cliente, encargado):
         r = cliente.get(f"/api/seguridad/auditoria?limite={limite}", headers=encargado)
         assert r.status_code == 200, r.text
         assert 1 <= r.json()["limite"] <= 1000
+
+
+def test_una_fecha_que_no_es_fecha_se_rechaza(cliente, encargado):
+    """Antes se pasaba tal cual a `DATE(a.cuando)=%s` y la consulta devolvía vacío sin decir nada:
+    quien se equivoca al teclear el día se lleva «no pasó nada ese día», que es peor que un error."""
+    for mala in ("ayer", "2026-13-40", "31/12/2026", "'; DROP TABLE auditoria; --"):
+        r = cliente.get(f"/api/seguridad/auditoria?fecha={mala}", headers=encargado)
+        assert r.status_code == 422, f"{mala} -> {r.status_code}"
+    # Y la tabla sigue ahí, por si acaso.
+    assert _db().q1("SELECT COUNT(*) AS n FROM auditoria")["n"] >= 0
 
 
 def test_solo_gestion_ve_la_auditoria(cliente, camarero, cocina):

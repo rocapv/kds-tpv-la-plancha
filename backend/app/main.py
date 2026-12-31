@@ -1298,6 +1298,12 @@ def regenerar_contrasena(eid: int, u: dict = Depends(exige("encargado"))):
     exigir_mando_sobre(u, actual["escalafon"], "Cambiar la contraseña de")
     clara = contrasena_legible()
     q("UPDATE empleados SET contrasena=%s WHERE id=%s", (cifrar_clave(clara), eid))
+    # Se excluyó al principio metiéndolo en el saco de «un cambio de nombre o de PIN no reparte
+    # permisos». Era un error: regenerar la contraseña de otro es poder entrar como él, y además
+    # la nueva se enseña una vez a quien pulsa el botón. La contraseña NO se apunta, claro.
+    auditoria.apuntar(u, auditoria.CONTRASENA_REGENERADA, "empleados", eid,
+                      antes="contraseña anterior", despues="contraseña nueva",
+                      detalle=q1("SELECT nombre FROM empleados WHERE id=%s", (eid,))["nombre"])
     return {"id": eid, "contrasena_en_claro": clara}
 
 
@@ -1344,9 +1350,17 @@ def ver_ajustes(u: dict = Depends(usuario)):
 
 @app.put("/api/ajustes/{clave}")
 def poner_ajuste(clave: str, d: Ajuste, u: dict = Depends(exige("encargado"))):
-    if not q1("SELECT clave FROM ajustes WHERE clave=%s", (clave,)):
+    antes = q1("SELECT valor FROM ajustes WHERE clave=%s", (clave,))
+    if not antes:
         raise HTTPException(404, "Ajuste desconocido")
     q("UPDATE ajustes SET valor=%s WHERE clave=%s", (d.valor, clave))
+    # Este es el apunte que más falta hacía y el que faltaba. En `ajustes` viven los umbrales del
+    # freno del acceso, el NIF del emisor —que entra en la huella de las facturas— y el tipo de
+    # IVA: sin esta línea se podía apagar el freno o cambiar el NIF sin dejar un renglón, que es
+    # justo lo primero que haría quien quisiera trabajar sin que se notara.
+    if antes["valor"] != d.valor:
+        auditoria.apuntar(u, auditoria.AJUSTE_CAMBIADO, "ajustes", None,
+                          antes=antes["valor"], despues=d.valor, detalle=clave)
     return {clave: d.valor}
 
 
@@ -2274,6 +2288,15 @@ async def mover_empleado(eid: int, d: Destino, u: dict = Depends(exige("encargad
            f"Tu pantalla ahora es {nuevo_puesto['gui']}" if nuevo_puesto and nuevo_puesto.get("gui")
            else "Sin pantalla asignada: solo verás el menú",
            u["id"]))
+    # Cambiar de puesto es repartir permisos: el puesto lleva la `gui` y el `rol_operativo`, así
+    # que mover a alguien decide a qué pantalla entra. Se audita por lo mismo que el rol.
+    if (antes or {}).get("nombre") != (nuevo_puesto or {}).get("nombre"):
+        auditoria.apuntar(u, auditoria.PUESTO_CAMBIADO, "empleados", eid,
+                          antes=(antes or {}).get("nombre") or "fuera de servicio",
+                          despues=(nuevo_puesto or {}).get("nombre") or "fuera de servicio",
+                          detalle=f"{e['nombre']}"
+                                  + (f" → {nuevo_puesto['gui']}"
+                                     if nuevo_puesto and nuevo_puesto.get("gui") else ""))
     await hub.emitir("plantilla", empleado_id=eid, puesto=d.puesto)
     return q1("""SELECT e.id, e.nombre, e.rol, e.puesto, e.mapa_x, e.mapa_y,
                         p.nombre AS puesto_nombre, p.gui, p.rol_operativo
@@ -2323,6 +2346,14 @@ async def editar_puesto(clave: str, d: CajaPuesto, u: dict = Depends(exige("enca
         raise HTTPException(422, "La caja se sale del plano")
     sets = ", ".join(f"{k}=%s" for k in campos)
     q(f"UPDATE puestos SET {sets} WHERE clave=%s", (*campos.values(), clave))
+    # Solo cuando cambia lo que REPARTE PERMISOS (la pantalla o el rol del puesto), no cuando se
+    # mueve o se estira la caja en el plano: eso es colocar muebles y no da acceso a nada.
+    reparten = [c for c in ("gui", "rol_operativo") if c in campos and campos[c] != p[c]]
+    if reparten:
+        auditoria.apuntar(u, auditoria.PUESTO_CAMBIADO, "puestos", None,
+                          antes=", ".join(f"{c}={p[c]}" for c in reparten),
+                          despues=", ".join(f"{c}={campos[c]}" for c in reparten),
+                          detalle=f"puesto {clave}")
     await hub.emitir("plantilla", puesto=clave)
     return q1("SELECT * FROM puestos WHERE clave=%s", (clave,))
 
