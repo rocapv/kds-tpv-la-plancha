@@ -234,7 +234,9 @@ let prodMods = null;
 
 async function abrirMods(pid, nombre) {
   prodMods = pid;
-  $('#m-titulo').textContent = 'Variantes de ' + nombre;
+  // Por el catalogo: lleva el nombre del producto pegado detras, asi que la pasada que casa
+  // cadenas enteras no lo alcanzaria. Y el nombre del producto NO se traduce, que viene de la base.
+  $('#m-titulo').textContent = traducirTexto('Variantes de') + ' ' + nombre;
   await pintarMods();
   $('#d-mods').showModal();
 }

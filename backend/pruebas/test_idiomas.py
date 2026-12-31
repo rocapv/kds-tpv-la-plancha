@@ -61,15 +61,23 @@ def _texto_visible(pantalla: str) -> set[str]:
     for el in arbol.iter():
         if not isinstance(el.tag, str):
             continue
-        if el.tag.lower() not in _NO_ENTRAR:
-            for trozo in (el.text, el.tail):
-                if (trozo and trozo.strip() and not _NO_ES_TEXTO.match(trozo)
-                        and "${" not in trozo and "__V__" not in trozo):
-                    salida.add(_normaliza(trozo))
+        # El `.tail` entra SIEMPRE, también el de un `<script>` o un `<code>`: en el DOM ese texto
+        # es hermano del elemento, no hijo, así que no es «lo de dentro» y sí se lee. Solo se salta
+        # el `.text` de esos elementos, que es su contenido.
+        trozos = [el.tail] if el.tag.lower() in _NO_ENTRAR else [el.text, el.tail]
+        for trozo in trozos:
+            if (trozo and trozo.strip() and not _NO_ES_TEXTO.match(trozo)
+                    and "${" not in trozo and "__V__" not in trozo):
+                salida.add(_normaliza(trozo))
         for atributo in _ATRIBUTOS_QUE_SE_LEEN:
             valor = el.get(atributo)
             if valor and valor.strip() and not _NO_ES_TEXTO.match(valor) and "${" not in valor:
                 salida.add(_normaliza(valor))
+        # Y el `value` de un botón, que `i18n.js` sí traduce: si el extractor no lo mira, el día que
+        # alguien ponga un `<input type="submit" value="Guardar">` se queda fuera sin avisar.
+        if (el.tag.lower() == "input" and (el.get("type") or "").lower() in
+                ("button", "submit", "reset") and el.get("value")):
+            salida.add(_normaliza(el.get("value")))
     # Un texto SIN NINGUNA LETRA no es texto de interfaz: es un pictograma o un número («📲», «·»,
     # «12,50 €»). No se traduce y no tiene que estar en el catálogo. Lo que sí lleva letras además
     # del icono («🔔 off», «↶ Deshacer») entra, porque ahí hay una palabra que leer.
@@ -198,6 +206,155 @@ def test_las_pantallas_cargan_el_catalogo(cliente):
         assert "i18n.js" in r.text, f"{pantalla}.html no carga el catálogo"
 
 
+# ─────────────── El texto que pinta el JavaScript ───────────────
+# En estas tres pantallas **el HTML es la parte pequeña**: las 380 líneas de `kds.js` pintan el pase
+# entero. Sin esto, el fallo que este fichero dice vigilar —«se añade un botón y nadie toca
+# `va.json`»— seguía entero justo donde más importa, y de hecho estaba: «🔔 off» estaba en el
+# catálogo y «🔔 on» no, el mismo botón en el otro estado.
+#
+# QUÉ MIRA Y QUÉ NO, dicho claro para que nadie se confíe de más:
+#
+#   · Mira **literales sin interpolación** que llegan a la pantalla: plantillas con marcado dentro
+#     y cadenas asignadas a `textContent`, `innerHTML`, `title`, `placeholder` o `aria-label`.
+#     Esos son exactamente los que la pasada del catálogo puede casar, porque casa textos enteros.
+#   · NO mira las cadenas interpoladas (`` `Mesa ${n}` ``). No es un olvido: una cadena con un dato
+#     dentro no la puede traducir un catálogo de textos enteros, así que exigirla aquí sería pedir
+#     algo imposible. Para esas, la solución es `traducirTexto()` en el código —que es lo que hacen
+#     ahora el título del KDS, el botón de deshacer, los alérgenos del TPV y «Variantes de»— y eso
+#     esta prueba no lo puede comprobar sola.
+#   · Y no es un analizador de JavaScript. Quita los comentarios para no pedir que se traduzca
+#     «appendChild», cuenta las llaves para no destrozar las plantillas anidadas, y descarta rutas
+#     de API, nombres de fichero, CSS y palabras sueltas en minúscula (nombres de clase).
+_SUMIDEROS_JS = re.compile(r"(?:textContent|innerText|innerHTML|\.title|placeholder|ariaLabel)\s*=\s*")
+_RUIDO_JS = re.compile(r"^/|\.(js|html|css|json)$|^--|^[a-zA-Z]+\.[a-zA-Z]+$|^[a-z]+\([^)]*\)$")
+_ES_CSS = re.compile(r"^[a-z-]+\s*:\s*[^;]*;?$|^[\d.]+(px|em|rem|%)$")
+_ES_IDENTIFICADOR = re.compile(r"^[a-z][a-z0-9_-]*$")
+_ES_LOCALE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
+# El hueco que deja un `${...}` al quitarlo. **No puede ser un byte NUL**: libxml2 los borra al
+# parsear, así que «(incluye ${x} de la mesa)» volvía como una sola cadena y la prueba la pedía
+# traducida entera, que es imposible. Se usa un carácter de uso privado, que no aparece en un texto
+# de verdad y que el parser conserva.
+HUECO = "\ue000"
+
+
+def _sin_comentarios(codigo: str) -> str:
+    """Fuera los comentarios, respetando las cadenas (una plantilla puede llevar `//` dentro)."""
+    salida, i, n = [], 0, len(codigo)
+    while i < n:
+        c = codigo[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n and codigo[j] != c:
+                j += 2 if codigo[j] == "\\" else 1
+            salida.append(codigo[i:j + 1]); i = j + 1
+        elif codigo.startswith("//", i):
+            j = codigo.find("\n", i); i = n if j < 0 else j
+        elif codigo.startswith("/*", i):
+            j = codigo.find("*/", i); i = n if j < 0 else j + 2
+        else:
+            salida.append(c); i += 1
+    return "".join(salida)
+
+
+def _sin_interpolaciones(texto: str) -> str:
+    """Quita los `${...}` CONTANDO LLAVES: con una expresión regular se destroza un `.map()`."""
+    salida, i = [], 0
+    while i < len(texto):
+        if texto.startswith("${", i):
+            prof, j = 1, i + 2
+            while j < len(texto) and prof:
+                if texto[j] == "{": prof += 1
+                elif texto[j] == "}": prof -= 1
+                j += 1
+            salida.append(HUECO); i = j
+        else:
+            salida.append(texto[i]); i += 1
+    return "".join(salida)
+
+
+def _plantillas(codigo: str):
+    """Las plantillas de primer nivel, saltándose las que viven dentro de un `${...}`."""
+    i, n = 0, len(codigo)
+    while i < n:
+        c = codigo[i]
+        if c in "'\"":
+            j = i + 1
+            while j < n and codigo[j] != c:
+                j += 2 if codigo[j] == "\\" else 1
+            i = j + 1
+        elif c == "`":
+            prof, j = 0, i + 1
+            while j < n:
+                if codigo[j] == "\\": j += 2; continue
+                if codigo[j] == "`" and not prof: break
+                if codigo.startswith("${", j): prof += 1; j += 2; continue
+                if codigo[j] == "}" and prof: prof -= 1
+                j += 1
+            yield codigo[i + 1:j]
+            i = j + 1
+        else:
+            i += 1
+
+
+def _texto_de_marcado(trozo: str) -> set[str]:
+    import lxml.html
+    limpio = _sin_interpolaciones(trozo)
+    if "<" not in limpio:
+        return {limpio}
+    try:
+        arbol = lxml.html.fragment_fromstring(limpio, create_parent="div")
+    except Exception:
+        return set()
+    salida = set()
+    for el in arbol.iter():
+        if not isinstance(el.tag, str):
+            continue
+        trozos = [el.tail] if el.tag.lower() in _NO_ENTRAR else [el.text, el.tail]
+        for a in _ATRIBUTOS_QUE_SE_LEEN:
+            trozos.append(el.get(a))
+        if (el.tag.lower() == "input" and (el.get("type") or "").lower() in
+                ("button", "submit", "reset")):
+            trozos.append(el.get("value"))
+        for t in trozos:
+            # Un texto con un hueco dentro se descarta ENTERO, no se parte en pedazos: «(incluye
+            # ${importe} de la mesa)» no la puede traducir un catálogo de textos enteros, y pedir
+            # «(incluye» y «de la mesa)» por separado sería pedir que se traduzca media frase.
+            if t and HUECO not in t:
+                salida.add(t)
+    return salida
+
+
+def _texto_visible_js(pantalla: str) -> set[str]:
+    """Lo que pinta el JavaScript de esa pantalla, sea un fichero suelto o esté dentro del HTML."""
+    suelto = FRONT / "js" / f"{pantalla}.js"
+    if suelto.is_file():
+        codigo = io.open(suelto, encoding="utf-8").read()
+    else:
+        html = io.open(FRONT / f"{pantalla}.html", encoding="utf-8").read()
+        codigo = "\n".join(re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S))
+    codigo = _sin_comentarios(codigo)
+
+    bruto = set()
+    for plantilla in _plantillas(codigo):
+        bruto |= _texto_de_marcado(plantilla)
+    for m in _SUMIDEROS_JS.finditer(codigo):
+        resto = codigo[m.end():m.end() + 400].split(";")[0]
+        for lit in re.finditer(r"'([^'\\\n]*(?:\\.[^'\\\n]*)*)'"
+                               r'|"([^"\\\n]*(?:\\.[^"\\\n]*)*)"', resto):
+            bruto |= _texto_de_marcado(next(g for g in lit.groups() if g is not None))
+
+    limpia = set()
+    for t in bruto:
+        if HUECO in t:
+            continue                 # interpolada: ver la nota de arriba
+        t = _normaliza(t).strip(" ·")
+        if not t or not any(c.isalpha() for c in t):                      continue
+        if _RUIDO_JS.match(t) or _ES_CSS.match(t):                        continue
+        if _ES_LOCALE.match(t) or _ES_IDENTIFICADOR.match(t):             continue
+        limpia.add(t)
+    return limpia
+
+
 # ─────────────── La cobertura de verdad ───────────────
 @pytest.mark.parametrize("pantalla", ["tpv", "kds", "carta"])
 def test_el_catalogo_cubre_todo_el_texto_visible_de_las_tres_pantallas(pantalla):
@@ -223,9 +380,58 @@ def test_el_catalogo_cubre_todo_el_texto_visible_de_las_tres_pantallas(pantalla)
                         f"({len(faltan)}): {faltan}")
 
 
+@pytest.mark.parametrize("pantalla", ["tpv", "kds", "carta"])
+def test_el_catalogo_cubre_tambien_lo_que_pinta_el_javascript(pantalla):
+    """La otra mitad, y la grande: en estas tres pantallas el HTML es lo de menos.
+
+    El extractor del HTML saca seis cadenas de `kds.html`; las 380 líneas de `kds.js` que pintan el
+    pase entero no las miraba nadie. Y había un caso que lo retrata, gemelo exacto del que esta
+    mejora presumía de haber cazado: «🔔 off» estaba en el catálogo y «🔔 on» no. El mismo botón, el
+    otro estado: en cuanto cocina activaba el sonido, volvía al castellano.
+
+    Lo que esta prueba NO cubre está escrito en la cabecera de `_texto_visible_js`, y conviene
+    leerlo antes de confiarse: las cadenas interpoladas quedan fuera a propósito, porque un catálogo
+    de textos enteros no puede casarlas, y para esas la solución es `traducirTexto()` en el código.
+    """
+    NO_SE_TRADUCEN = {
+        "Cantina Vesta-9",      # el nombre del local
+    }
+    faltan = sorted(_texto_visible_js(pantalla)
+                    - set(_cadenas(_catalogo("es")))
+                    - NO_SE_TRADUCEN)
+    assert not faltan, (f"texto que pinta el JavaScript de {pantalla} y no está en el catálogo "
+                        f"({len(faltan)}): {faltan}")
+
+
+def test_las_cadenas_que_el_codigo_pide_al_catalogo_existen():
+    """`traducirTexto('...')` con una cadena que no está en el catálogo es una llamada que no hace
+    nada: se ve igual que si no se hubiera puesto, y por eso no se nota.
+
+    Esta es la contrapartida de la prueba de arriba: aquella vigila lo que se pinta sin pasar por el
+    catálogo, y esta lo que se le pide al catálogo sin estar en él.
+    """
+    claves = set(_cadenas(_catalogo("es")))
+    pedidas, sin_catalogo = set(), []
+    for f in list(FRONT.glob("js/*.js")) + list(FRONT.glob("*.html")):
+        texto = io.open(f, encoding="utf-8").read()
+        for m in re.finditer(r"traducirTexto\(\s*'([^']+)'|traducirTexto\(\s*\"([^\"]+)\"", texto):
+            pedidas.add(next(g for g in m.groups() if g is not None))
+    assert pedidas, "nadie usa `traducirTexto`: o sobra, o hay texto concatenado sin traducir"
+    for cadena in sorted(pedidas):
+        if cadena not in claves:
+            sin_catalogo.append(cadena)
+    assert not sin_catalogo, f"se le piden al catálogo y no están: {sin_catalogo}"
+
+
 def test_el_titulo_de_la_pestana_tambien_se_traduce():
-    """Vive en la cabecera, fuera del cuerpo, así que el recorrido no lo alcanzaba: la pestaña del
-    navegador se quedaba en castellano con el resto de la pantalla en valenciano."""
+    """Vive en la cabecera, fuera del cuerpo, así que el recorrido no lo alcanzaba.
+
+    **Esta prueba estaba en verde sobre un comportamiento roto**, y es justo el tipo de prueba que
+    el commit que la trajo criticaba: comprobaba que el mecanismo existe (`document.title` aparece
+    en `i18n.js`) y que el título está en el catálogo, pero en el KDS el título **no se traducía**,
+    porque `kds.js` lo pisa después con texto construido en JavaScript. Validaba el mecanismo, no el
+    resultado. Ahora se comprueba también que nadie lo pisa sin pasar por el catálogo.
+    """
     js = io.open(FRONT / "js" / "i18n.js", encoding="utf-8").read()
     assert "document.title" in js
     va = _cadenas(_catalogo("va"))
@@ -233,3 +439,13 @@ def test_el_titulo_de_la_pestana_tambien_se_traduce():
         html = io.open(FRONT / f"{pantalla}.html", encoding="utf-8").read()
         titulo = _normaliza(re.search(r"<title>(.*?)</title>", html, re.S).group(1))
         assert titulo in va, f"el título de {pantalla} no está en el catálogo: «{titulo}»"
+
+    # Y quien lo reescriba desde el JavaScript, que lo haga por el catálogo. Solo en las tres
+    # pantallas del encargo: las otras sobrescriben su título en castellano y eso es correcto
+    # mientras no estén traducidas (`cliente.js` es una de ellas; queda anotado en `PENDIENTES.md`).
+    for suelto in (FRONT / "js" / "tpv.js", FRONT / "js" / "kds.js"):
+        texto = _sin_comentarios(io.open(suelto, encoding="utf-8").read())
+        for m in re.finditer(r"document\.title\s*=\s*([^;\n]+)", texto):
+            linea = m.group(1)
+            assert "traducirTexto" in linea or "t(" in linea, \
+                f"{suelto.name} pisa el título sin pasar por el catálogo: {linea.strip()}"

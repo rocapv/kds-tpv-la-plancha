@@ -473,8 +473,11 @@ auditoría guarda las anulaciones y `lineas_pedido` las marcas de tiempo—, fal
 `kds`, `carta`) y las demás quedan enganchadas: en cuanto una cadena entra en `va.json` aparece
 traducida sin tocar código. Lo que falta:
 
-- Las cadenas de **las otras dieciséis pantallas** siguen en castellano. No es trabajo de
-  programación, es trabajo de traducción: se añaden a `va.json` y ya.
+- Las cadenas de **las otras dieciséis pantallas** siguen en castellano. Casi todo es trabajo de
+  traducción —se añaden a `va.json` y ya—, pero no todo: `cliente.js` reescribe el título de su
+  pestaña con texto construido en JavaScript (`'Carta · ' + nombre`), y eso pisa lo que hubiera
+  traducido el catálogo. Cuando le toque el turno, esa línea tiene que pasar por `traducirTexto`,
+  como ya hacen las de `kds.js`. La prueba del título solo vigila las tres pantallas del encargo.
 - **Lo que viene de la base de datos no se traduce**, y no debe: nombres de productos, de mesas, de
   categorías y de alérgenos. Una carta bilingüe de verdad necesitaría una columna por idioma en
   `productos` y `categorias`, que es una mejora en sí misma.

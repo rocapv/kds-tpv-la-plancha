@@ -238,7 +238,9 @@ function pedirNota(id) {
   const pr = buscarProducto(id);
   $('#n-titulo').textContent = pr.nombre;
   const av = $('#n-alergenos');
-  av.textContent = pr.alergenos ? '⚠ Alérgenos: ' + pr.alergenos : '';
+  // Por el catálogo: lleva el texto del alérgeno pegado detrás, así que la pasada que casa
+  // cadenas enteras no la alcanzaría (mejora 10).
+  av.textContent = pr.alergenos ? traducirTexto('⚠ Alérgenos:') + ' ' + pr.alergenos : '';
   av.hidden = !pr.alergenos;
   $('#n-texto').value = '';
   $('#n-cant').value = 1;
@@ -300,7 +302,8 @@ function pintarTicket() {
   const sinServidor = typeof sinRed === 'object' && (!sinRed.hayRed() || soloAqui);
   $('#b-cobrar').disabled = !hay || pendientes || pedido.total_cent === 0 || sinServidor;
   $('#b-cobrar').title = sinServidor ? 'Sin conexión: se podrá cobrar cuando vuelva la red' : '';
-  if (hay && pedido.pagado_cent) $('#b-cobrar').textContent = 'Cobrar (faltan ' + euro(pedido.pendiente_cent) + ')';
+  if (hay && pedido.pagado_cent) $('#b-cobrar').textContent =
+    traducirTexto('Cobrar (faltan') + ' ' + euro(pedido.pendiente_cent) + ')';
   else $('#b-cobrar').textContent = 'Cobrar';
   $('#b-documento').disabled = !hay || pedido.total_cent === 0 || sinServidor;
   $('#b-anular').disabled = !hay;
