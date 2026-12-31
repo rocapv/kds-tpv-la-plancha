@@ -21,7 +21,14 @@ imposible, dice a qué teléfono o correo hay que pedirla.
 estación de cocina, ni el resto de la mesa. Y con el detalle cuadrado, porque en una factura la
 suma de las líneas tiene que ser el total; cuando alguien paga su parte de lo compartido, esa parte
 aparece como una línea con su nombre y no como un céntimo que falta.
+
+**Que no se pueda reescribir.** La clave única impide repetir un número, pero no impedía cambiar
+los importes de una factura ya emitida. Desde `29_huella_facturas.sql` cada factura se sella con una
+huella SHA-256 de sus datos obligatorios **más la huella de la anterior**, como manda el RD
+1007/2023; tocar una rompe la cadena de ahí en adelante y `verificar_cadena()` dice exactamente
+dónde. El envío a la AEAT no entra aquí: esto es la cadena y el registro.
 """
+import hashlib
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -29,6 +36,9 @@ from fastapi import HTTPException
 from .db import conn, q, q1
 
 CUENTA_ENTERA = 0          # `pago_id` de la factura que cubre todo el pedido
+
+# Tipos de factura de la AEAT: F1 = factura completa, F2 = simplificada (ticket).
+TIPO_AEAT = {"completa": "F1", "simplificada": "F2"}
 
 
 # ─────────────── Lecturas ───────────────
@@ -134,6 +144,122 @@ def app_activa() -> bool:
     return _ajuste("factura_app", "si").strip().lower() in ("si", "sí", "1", "true")
 
 
+# ─────────────── La huella encadenada (RD 1007/2023) ───────────────
+# La fórmula es la de la AEAT y no se improvisa: ocho campos en un orden fijo, unidos por «&», y
+# SHA-256 en hexadecimal y mayúsculas. Está comprobada contra los ejemplos publicados en el
+# laboratorio de `docs/reto1`; lo que se hace aquí es aplicarla a las facturas de verdad.
+def _dos_decimales(cent: int) -> str:
+    """Céntimos a «123.45». Con enteros, nunca con coma flotante: la huella de un importe mal
+    redondeado es una huella distinta, y aquí un céntimo invalida el documento entero."""
+    signo = "-" if cent < 0 else ""
+    cent = abs(int(cent))
+    return f"{signo}{cent // 100}.{cent % 100:02d}"
+
+
+def valores_de_huella(f: dict) -> list[tuple[str, str]]:
+    """Los ocho campos del cálculo, en el orden del documento de la AEAT y ya recortados.
+
+    Todo sale de la propia fila, incluidos el NIF del emisor y el instante de generación del
+    registro: por eso se congelaron al sellar (ver `29_huella_facturas.sql`).
+    """
+    return [(clave, str(valor).strip()) for clave, valor in (
+        ("IDEmisorFactura", f.get("huella_nif") or ""),
+        ("NumSerieFactura", numero_completo(f)),
+        ("FechaExpedicionFactura", f["emitida_en"].strftime("%d-%m-%Y")),
+        ("TipoFactura", TIPO_AEAT.get(f["tipo"], "F2")),
+        ("CuotaTotal", _dos_decimales(f["iva_cent"])),
+        ("ImporteTotal", _dos_decimales(f["total_cent"])),
+        ("Huella", f.get("huella_anterior") or ""),
+        ("FechaHoraHusoGenRegistro", f.get("huella_momento") or ""),
+    )]
+
+
+def cadena_de_huella(f: dict) -> str:
+    return "&".join(f"{clave}={valor}" for clave, valor in valores_de_huella(f))
+
+
+def huella_de(f: dict) -> str:
+    """La huella que le corresponde a esa fila **con los datos que tiene ahora**.
+
+    Comparar esto con la columna `huella` es toda la verificación: si alguien cambió un importe, un
+    tipo o una fecha, el recálculo deja de coincidir.
+    """
+    return hashlib.sha256(cadena_de_huella(f).encode("utf-8")).hexdigest().upper()
+
+
+CAMPOS_CADENA = """id, serie, ejercicio, numero, tipo, iva_cent, total_cent, emitida_en,
+                   huella, huella_anterior, huella_momento, huella_nif"""
+
+
+def _momento_de_registro(cuando: datetime) -> str:
+    """`FechaHoraHusoGenRegistro`: aaaa-mm-ddThh:mm:ss+hh:mm, con el huso de la máquina.
+
+    Es un dato del registro, no de la factura, y por eso se guarda tal cual se usó: el huso puede
+    cambiar (verano/invierno) y recomponerlo más tarde daría otra cadena.
+    """
+    return cuando.astimezone().replace(microsecond=0).isoformat()
+
+
+def verificar_cadena() -> dict:
+    """Recorre la serie entera y devuelve dónde se rompe, si se rompe.
+
+    Tres comprobaciones, que cazan cosas distintas:
+
+      · el eslabón guardado tiene que ser la huella de la factura inmediatamente anterior — eso
+        detecta que **falta una** (borrada) o que se ha colado una en medio;
+      · la huella guardada tiene que coincidir con el recálculo de sus propios datos — eso detecta
+        que **se ha reescrito** una factura emitida;
+      · una vez empezada la cadena, ninguna factura puede estar sin sellar — si no, bastaría con
+        poner la huella a NULL para sacar una factura del recorrido.
+
+    Las anteriores al arranque de la cadena (instalación que ya facturaba antes de la migración) se
+    cuentan aparte y no se verifican: no tienen con qué.
+
+    Se para en la primera rotura, porque a partir de ahí todo lo que sigue está roto por arrastre y
+    señalarlo no añade información: lo que hay que mirar es la primera.
+    """
+    filas = q(f"SELECT {CAMPOS_CADENA} FROM facturas ORDER BY id")
+    primera = next((i for i, f in enumerate(filas) if f["huella"]), None)
+    if primera is None:
+        return {"ok": True, "facturas": len(filas), "encadenadas": 0, "sin_huella": len(filas),
+                "desde": None, "ultima_huella": None, "rotura": None}
+    anteriores = filas[:primera]
+    cadena = filas[primera:]
+    anterior, ultima = "", None
+    for f in cadena:
+        total = len(filas)
+        if not f["huella"]:
+            return _rotura(f, total, len(anteriores), "sin_sellar",
+                           "Esta factura está dentro de la cadena y no tiene huella: se la ha "
+                           "borrado después de emitirla.",
+                           esperado="una huella", encontrado="")
+        guardado = f["huella_anterior"] or ""
+        if guardado != anterior:
+            return _rotura(f, total, len(anteriores), "no_encadena",
+                           "El eslabón guardado no es la huella de la factura anterior: falta un "
+                           "registro de la serie o se ha intercalado uno.",
+                           esperado=anterior, encontrado=guardado)
+        recalculada = huella_de(f)
+        if recalculada != f["huella"]:
+            return _rotura(f, total, len(anteriores), "huella_alterada",
+                           "La huella sellada no coincide con los datos de la factura: algo se ha "
+                           "cambiado después de emitirla.",
+                           esperado=recalculada, encontrado=f["huella"])
+        anterior = ultima = f["huella"]
+    return {"ok": True, "facturas": len(filas), "encadenadas": len(cadena),
+            "sin_huella": len(anteriores), "desde": numero_completo(cadena[0]),
+            "ultima_huella": ultima, "rotura": None}
+
+
+def _rotura(f: dict, total: int, sin_huella: int, clase: str, motivo: str,
+            esperado: str, encontrado: str) -> dict:
+    return {"ok": False, "facturas": total, "sin_huella": sin_huella,
+            "rotura": {"factura_id": f["id"], "numero_completo": numero_completo(f),
+                       "clase": clase, "motivo": motivo,
+                       "esperado": esperado, "encontrado": encontrado,
+                       "emitida_en": f["emitida_en"]}}
+
+
 # ─────────────── Emitir ───────────────
 def emitir(*, pedido_id: int, total_cent: int, operacion_en: datetime | None,
            pago_id: int = CUENTA_ENTERA, tipo: str = "simplificada",
@@ -168,18 +294,33 @@ def emitir(*, pedido_id: int, total_cent: int, operacion_en: datetime | None,
 
     pct = iva_pct()
     base = round(total_cent / (1 + pct / 100))
-    ejercicio = datetime.now().year          # la numeración va por año de expedición
+    # La fecha de expedición entra en la huella, así que se decide aquí y se guarda tal cual: si se
+    # dejara al valor por omisión de la columna, el cálculo usaría una hora y la tabla otra.
+    ahora = datetime.now().replace(microsecond=0)
+    ejercicio = ahora.year                   # la numeración va por año de expedición
+    registro = {"serie": "A", "ejercicio": ejercicio, "tipo": tipo, "emitida_en": ahora,
+                "iva_cent": total_cent - base, "total_cent": total_cent,
+                "huella_momento": _momento_de_registro(ahora), "huella_nif": _ajuste("local_nif")}
     with conn() as c, c.cursor() as cur:
         cur.execute("""SELECT COALESCE(MAX(numero), 0) + 1 AS n FROM facturas
                        WHERE serie='A' AND ejercicio=%s FOR UPDATE""", (ejercicio,))
-        numero = cur.fetchone()["n"]
+        registro["numero"] = numero = cur.fetchone()["n"]
+        # El eslabón se lee dentro de la misma transacción que reserva el número, y con el mismo
+        # `FOR UPDATE`: dos cajas facturando a la vez no pueden colgarse de la misma anterior.
+        cur.execute("SELECT huella FROM facturas ORDER BY id DESC LIMIT 1 FOR UPDATE")
+        ultima = cur.fetchone()
+        registro["huella_anterior"] = (ultima["huella"] if ultima else None) or ""
+        registro["huella"] = huella_de(registro)
         cur.execute("""INSERT INTO facturas (serie, ejercicio, numero, pedido_id, pago_id, tipo,
                          pedida_por, cliente_nif, cliente_nombre, cliente_direccion, cliente_id,
-                         base_cent, iva_cent, total_cent, operacion_en)
-                       VALUES ('A',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                         base_cent, iva_cent, total_cent, emitida_en, operacion_en,
+                         huella, huella_anterior, huella_momento, huella_nif)
+                       VALUES ('A',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (ejercicio, numero, pedido_id, pago_id, tipo, pedida_por,
                      nif, nombre, direccion, cliente_id,
-                     base, total_cent - base, total_cent, operacion_en))
+                     base, total_cent - base, total_cent, ahora, operacion_en,
+                     registro["huella"], registro["huella_anterior"],
+                     registro["huella_momento"], registro["huella_nif"]))
         fid = cur.lastrowid
     return fila(fid)
 

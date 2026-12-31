@@ -19,11 +19,14 @@ from .red import es_de_la_lan
 from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel,
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
-from . import intentos
+from . import intentos, rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
 
 app = FastAPI(title="KDS + TPV · Cantina Vesta-9", version="1.0")
+# Va aquí, antes de declarar las rutas de este fichero, y no al final: `/api/facturas/cadena` tiene
+# que registrarse antes que `/api/facturas/{fid}` o «cadena» se leería como número de factura.
+app.include_router(rutas_seguridad.router)
 FRONT = Path(__file__).resolve().parents[2] / "frontend"
 def estaciones_validas() -> tuple[str, ...]:
     """Las secciones de cocina viven en la tabla `estaciones` (ver 09_estaciones.sql): abrir un
