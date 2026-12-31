@@ -422,19 +422,37 @@ y sobre base ya migrada. Lo que queda:
   queda cerrado es de ahí en adelante, que es el motivo entero de la mejora. Las filas selladas lo
   dicen en su columna `notas`, así que una sellada no se confunde con una aplicada por el aplicador.
 
-**`main.py` troceado (mejora 20).** De 4.074 líneas a 219, con las 184 rutas idénticas. Lo que queda:
+**`main.py` troceado (mejora 20).** De **4.083 líneas a 223** (el `main.py` del commit padre,
+`bfceaac`, tiene 4.083; las «4.074» que se dijeron en el mensaje del commit son el conteo de antes de
+ese commit, y «219» no era el conteo de nada), con la tabla de rutas idéntica. Sobre el número de
+rutas: contadas la noche del 31/12 con el mismo guion sobre un `git archive` de HEAD y sobre el árbol
+de trabajo salen **183**, iguales las dos; las «184» del mensaje de `e8d9c62` no se reproducen. Lo
+que sostenía aquella comprobación —que trocear no cambia ni una ruta— sí se reproduce exacto, que es
+lo que importaba. Lo que queda:
 
 - **La cabecera de imports se copió tal cual a los nueve módulos**, así que algunos importan lo que no
   usan. Es ruido, no un fallo, y limpiarlo a mano en nueve ficheros habría sido la parte con más
   riesgo de todo el movimiento: se hace de un tirón cuando haya un linter en el flujo (mejora 18),
-  que es quien debe decir qué sobra.
+  que es quien debe decir qué sobra. **Lo que sí se ha quitado ya son las nueve importaciones
+  cruzadas**: los siete `rutas_*.py`, `nucleo.py` y `modelos.py` llevaban `from . import
+  rutas_seguridad` y ninguno lo usaba —`rutas_seguridad.<algo>` solo aparece en `main.py`—. Se
+  quitaron porque la frase que decía que no había importaciones cruzadas era **falsa**: las había, y
+  el guion del troceo no las vio porque miraba USOS de nombres compartidos y no importaciones. Que no
+  hubiera ciclo era suerte de que `rutas_seguridad` no importe a nadie, no diseño.
 - **`rutas_sala.py` son 900 líneas y `rutas_cliente.py` 747.** El encargo era `main.py`, y está
   cumplido, pero esos dos piden otro corte: «la sala» mezcla el plano del local con las reservas, que
   son dos cosas distintas.
-- **El orden de los `include_router` importa en un sitio y ahora hay prueba.** `rutas_seguridad` va
-  primero porque `/api/facturas/cadena` tiene que registrarse antes que `/api/facturas/{fid}`. Al
-  trocear se coló justo ese error —ocho pruebas en rojo— y de ahí salió `test_rutas.py`, que detecta
-  cualquier ruta literal tapada por una parametrizada. Esa prueba es más valiosa que el troceo.
+- **El orden importa en DOS sitios, no en uno, y ahora hay prueba.** El primero es el de los
+  `include_router`: `rutas_seguridad` va primero porque `/api/facturas/cadena` tiene que registrarse
+  antes que `/api/facturas/{fid}`. Al trocear se coló justo ese error —ocho pruebas en rojo— y de ahí
+  salió `test_rutas.py`, que detecta cualquier ruta literal tapada por una parametrizada. Esa prueba
+  es más valiosa que el troceo. El segundo **no es del orden de los routers sino de DENTRO de un
+  fichero**: en `rutas_sala.py`, `/api/publico/reservas/huecos` (línea 703) tiene que quedar antes que
+  `/api/publico/reservas/{token}` (línea 737) o «huecos» llega como testigo de reserva. Hoy aguanta
+  porque el troceo respetó el orden relativo de las definiciones. **Ojo con el corte que propone el
+  punto de arriba**: partir `rutas_sala.py` en «plano» y «reservas» es exactamente el movimiento que
+  puede separar esas dos rutas en routers distintos y romperlo. Queda dicho en las dos puntas, aquí y
+  en el propio `rutas_sala.py`.
 
 ## Anotado en el arreglo del 31/12 (tarde)
 

@@ -11,7 +11,19 @@ es un cambio que parece inofensivo y no lo es.
 """
 import re
 
-import pytest
+# Cuántas rutas tiene que ver `_rutas()` como mínimo. Es EL SUELO de este fichero, y hace más falta
+# aquí que en ningún otro sitio: las dos pruebas de abajo son `assert not tapadas` y
+# `assert not repetidas`, que aprueban con la lista vacía. Con `_rutas()` devolviendo nada —porque
+# `app.routes` cambie de forma en una versión de FastAPI, o porque alguien toque el extractor— las
+# dos se ponen verdes sin haber mirado una sola ruta, y entonces la prueba que este proyecto llama
+# «más valiosa que el troceo entero» no vale nada y nadie se entera.
+#
+# El número, medido el 31/12/2026 por la noche: **183**, y las mismas antes y después del troceo
+# (contadas con el mismo guion sobre un `git archive` de HEAD y sobre el árbol de trabajo). El
+# mensaje de `e8d9c62` dice 184; esa cifra no se reproduce aquí y se deja dicho en vez de repetirla,
+# porque lo que sostenía aquella comprobación —que la tabla de rutas no cambia al trocear— sí se
+# reproduce exactamente. Con margen por abajo para un retoque normal.
+_SUELO = 180
 
 
 def _rutas():
@@ -28,6 +40,8 @@ def _patron_de(camino: str) -> re.Pattern:
 
 def test_ninguna_ruta_literal_queda_tapada_por_una_parametrizada():
     rutas = _rutas()
+    assert len(rutas) >= _SUELO, (f"solo se ven {len(rutas)} rutas: con `_rutas()` vacío esta "
+                                  f"prueba aprueba sin mirar nada")
     tapadas = []
     for i, (camino, metodos) in enumerate(rutas):
         if "{" in camino:
@@ -51,8 +65,11 @@ def test_la_ruta_que_se_tapo_de_verdad_sigue_viva(cliente, encargado):
 def test_no_hay_dos_rutas_con_el_mismo_camino_y_metodo():
     """Dos iguales no fallan al arrancar: gana la primera y la segunda es código muerto. Al trocear
     un fichero en nueve es justo el error que se puede colar sin enterarse."""
+    rutas = _rutas()
+    assert len(rutas) >= _SUELO, (f"solo se ven {len(rutas)} rutas: con `_rutas()` vacío esta "
+                                  f"prueba aprueba sin mirar nada")
     vistas, repetidas = set(), []
-    for camino, metodos in _rutas():
+    for camino, metodos in rutas:
         for m in metodos:
             if (camino, m) in vistas:
                 repetidas.append(f"{m} {camino}")

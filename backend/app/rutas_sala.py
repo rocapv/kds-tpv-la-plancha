@@ -22,7 +22,6 @@ from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido
 from . import alertas as alertas_op   # `alertas` a secas choca con una variable de `sala()`
 from . import auditoria, comanda, gestoria, intentos, modificadores, pantallas_kds, parque
 from . import pasarela
-from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
 
@@ -695,6 +694,12 @@ async def _soltar_reserva(rid: int, empleado_id: int) -> dict | None:
 
 
 
+# ESTA RUTA TIENE QUE QUEDAR ANTES QUE `/api/publico/reservas/{token}`, unas líneas más abajo: son
+# las dos del mismo nivel y FastAPI se queda con la primera que case, así que si se adelanta la del
+# parámetro, «huecos» llega como testigo de reserva y esta queda inalcanzable. Es una restricción
+# DENTRO de este fichero, no del orden de los `include_router`, y por eso se dice aquí: el día que
+# se parta `rutas_sala.py` en dos (lo propone `docs/PENDIENTES.md`), las dos tienen que acabar en el
+# mismo router o en este orden. `test_rutas.py` lo caza, pero enterarse antes sale más barato.
 @router.get("/api/publico/reservas/huecos")
 def publico_huecos(fecha: str, comensales: int = 2, zona: str | None = None):
     """Las horas libres de un día para ese grupo. Sin decir cuántas mesas hay ni quién tiene qué."""

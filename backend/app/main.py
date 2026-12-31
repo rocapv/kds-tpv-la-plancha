@@ -33,17 +33,27 @@ from .simulacion import simulacion
 
 app = FastAPI(title="KDS + TPV · Cantina Vesta-9", version="1.0")
 # Los grupos de rutas, troceados de este mismo fichero (mejora 20). Esto es casi todo lo que queda
-# aquí: el fichero pasó de 4.074 líneas a poco más de doscientas, y lo que se quedó es lo que de
-# verdad es «la aplicación» —crearla, los middlewares, los WebSockets, el arranque y los estáticos—.
+# aquí: el fichero pasó de 4.083 líneas a 223, y lo que se quedó es lo que de verdad es «la
+# aplicación» —crearla, los middlewares, los WebSockets, el arranque y los estáticos—.
 #
-# EL ORDEN IMPORTA EN UN SITIO: `rutas_seguridad` tiene que ir antes de que se registre
-# `/api/facturas/{fid}`, porque si no «cadena» se leería como número de factura. Lo demás da igual, y
-# va en el orden en que se lee la aplicación: lo compartido, la carta, los pedidos, la cocina, la
-# gestión, la caja, la sala y el cliente.
-# `rutas_seguridad` VA PRIMERO, y no es estilo: lleva `/api/facturas/cadena`, que tiene que
-# registrarse antes que el `/api/facturas/{fid}` de `rutas_caja`. Si no, FastAPI prueba las rutas en
-# orden, el parámetro casa primero y «cadena» llega como número de factura: 422 y ocho pruebas rojas.
-# Pasó exactamente eso al trocear, por poner este `include_router` al final de la lista.
+# EL ORDEN IMPORTA EN DOS SITIOS, y conviene saber cuáles son los dos porque son de clase distinta:
+#
+#   1. **Entre ficheros, aquí.** `rutas_seguridad` VA PRIMERO, y no es estilo: lleva
+#      `/api/facturas/cadena`, que tiene que registrarse antes que el `/api/facturas/{fid}` de
+#      `rutas_caja`. Si no, FastAPI prueba las rutas en orden, el parámetro casa primero y «cadena»
+#      llega como número de factura: 422 y ocho pruebas rojas. Pasó exactamente eso al trocear, por
+#      poner este `include_router` al final de la lista.
+#   2. **DENTRO de un fichero**, y este es el que no estaba escrito: en `rutas_sala.py`,
+#      `/api/publico/reservas/huecos` tiene que quedar antes que `/api/publico/reservas/{token}`, o
+#      «huecos» llega como testigo de reserva. Hoy aguanta porque el troceo respetó el orden
+#      relativo de las definiciones, pero es una restricción que vive en ese fichero y no aquí, y
+#      `docs/PENDIENTES.md` propone justo partir `rutas_sala.py` en dos —el plano del local y las
+#      reservas—: **ese corte es el movimiento que la rompe**, así que quien lo haga tiene que
+#      mirar en qué router acaba cada una de las dos. `test_rutas.py` lo cazaría, que es para lo
+#      que está, pero mejor saberlo antes de romperlo que después.
+#
+# Lo demás da igual, y va en el orden en que se lee la aplicación: lo compartido, la carta, los
+# pedidos, la cocina, la gestión, la caja, la sala y el cliente.
 app.include_router(rutas_seguridad.router)
 app.include_router(nucleo.router)               # /api/mesas y /api/yo, que llama media aplicación
 app.include_router(rutas_catalogo.router)

@@ -21,7 +21,6 @@ from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido
 from . import alertas as alertas_op   # `alertas` a secas choca con una variable de `sala()`
 from . import auditoria, comanda, gestoria, intentos, modificadores, pantallas_kds, parque
 from . import pasarela
-from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
 

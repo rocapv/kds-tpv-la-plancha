@@ -23,7 +23,6 @@ from . import alertas as alertas_op   # `alertas` a secas choca con una variable
 from . import auditoria, comanda, gestoria, intentos, modificadores, pantallas_kds, parque
 from . import pasarela
 from . import migraciones          # la versión del esquema que enseña /api/salud (mejora 19)
-from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
 
