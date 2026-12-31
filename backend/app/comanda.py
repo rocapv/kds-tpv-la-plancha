@@ -25,6 +25,7 @@ traga un error a propósito, y por eso queda escrito aquí.
 """
 import socket
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -35,10 +36,10 @@ from .db import q, q1
 
 # La biblioteca es opcional a propósito (ver la decisión 2 de arriba).
 try:                                             # pragma: no cover - depende de la instalación
-    from escpos.printer import Dummy, Network
+    from escpos.printer import Dummy
     HAY_ESCPOS = True
 except ImportError:                              # pragma: no cover
-    Dummy = Network = None
+    Dummy = None
     HAY_ESCPOS = False
 
 FALTA_LA_BIBLIOTECA = ("La impresión necesita `python-escpos`, que no está instalada en este "
@@ -128,8 +129,40 @@ def construir(comanda: dict, estacion: str | None = None, cols: int | None = Non
 
 
 # ─────────────── El envío ───────────────
+def carpeta_de_ficheros() -> Path | None:
+    """La única carpeta donde se permite escribir comandas a fichero. Vacío = no se permite."""
+    puesta = _ajuste("impresion_carpeta", "")
+    return Path(puesta).resolve() if puesta else None
+
+
+def tope_de_fichero() -> int:
+    """Tamaño máximo del fichero de comandas, en bytes."""
+    try:
+        return max(1024, int(_ajuste("impresion_tope_kb", "2048")) * 1024)
+    except ValueError:
+        return 2048 * 1024
+
+
 def _a_fichero(ruta: str, datos: bytes) -> None:
-    with open(ruta, "ab") as f:
+    """Añade la comanda a un fichero, dentro de la carpeta permitida y sin pasar del tope.
+
+    Las dos guardas son de seguridad, no de higiene. El destino sale de `ajustes`, y los ajustes
+    los cambia cualquier encargado desde una pantalla: sin acotar, esto convierte «cambiar un
+    ajuste» en «hacer que el servicio añada bytes al final de cualquier fichero en el que pueda
+    escribir», que es otra cosa muy distinta y bastante peor. Y sin tope, una impresora de fichero
+    que nadie vacía llena el disco de la Raspberry, y con el disco lleno no se cobra.
+    """
+    carpeta = carpeta_de_ficheros()
+    if carpeta is None:
+        raise PermissionError("no hay carpeta de comandas configurada (ajuste «impresion_carpeta»)")
+    destino = Path(ruta).resolve()
+    if carpeta != destino.parent and carpeta not in destino.parents:
+        raise PermissionError(f"«{ruta}» está fuera de la carpeta de comandas ({carpeta})")
+    tope = tope_de_fichero()
+    if destino.exists() and destino.stat().st_size + len(datos) > tope:
+        raise OSError(f"el fichero de comandas ha llegado al tope de {tope // 1024} kB: vacíalo")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with open(destino, "ab") as f:
         f.write(datos)
 
 
@@ -160,6 +193,8 @@ def enviar(datos: bytes, a_donde: str) -> dict:
         _a_red(host, int(puerto or 9100), datos)
         return {"ok": True, "via": "red", "destino": f"{host}:{puerto or 9100}"}
     except (OSError, ValueError) as e:
+        # `PermissionError` de `_a_fichero` es un `OSError`, así que cae aquí: un destino fuera de
+        # la carpeta permitida se cuenta como impresora que no responde, no como fallo del TPV.
         # Aquí sí se traga: una impresora sin papel no puede impedir que la comanda entre en
         # cocina, que ya está en la pantalla y en la base de datos. Se devuelve el motivo para
         # que quien llama lo pueda enseñar o apuntar.

@@ -33,7 +33,7 @@ def _comanda():
 
 
 @pytest.fixture
-def ajustes(cliente, encargado):
+def ajustes(cliente, encargado, tmp_path):
     previos = {}
 
     def poner(**kv):
@@ -42,6 +42,10 @@ def ajustes(cliente, encargado):
             previos.setdefault(clave, de_antes.get(clave, ""))
             assert cliente.put(f"/api/ajustes/{clave}", headers=encargado,
                                json={"valor": str(valor)}).status_code == 200
+
+    # El «cajón» de estas pruebas es un fichero, y desde el arreglo de la mejora 6 un destino de
+    # fichero solo vale dentro de `impresion_carpeta`: hay que declararla.
+    poner(impresion_carpeta=str(tmp_path))
     yield poner
     for clave, valor in previos.items():
         cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": valor})

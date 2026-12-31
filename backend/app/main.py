@@ -566,7 +566,13 @@ async def enviar_a_cocina(pid: int, u: dict = Depends(exige("camarero", "encarga
         await hub.emitir("kds", pedido_id=pid, nuevas=n)
         await hub.emitir("carta")
         await hub.emitir_publico("recogida")
-        impresion = imprimir_por_estacion(pid, van_ahora)
+        # A UN HILO, y es importante: `imprimir_por_estacion` abre un socket con hasta tres
+        # segundos de espera por estación, y antes resuelve el nombre de la máquina, que no tiene
+        # reloj ninguno. Corriendo sobre el bucle de eventos, una impresora que traga paquetes sin
+        # contestar no bloquea solo esta petición: bloquea el SERVICIO ENTERO —el KDS, los demás
+        # camareros, el monitor de la barra— hasta que se cansa. `db.conn()` abre una conexión
+        # nueva por llamada y no guarda nada en el hilo, así que desde aquí es seguro.
+        impresion = await asyncio.to_thread(imprimir_por_estacion, pid, van_ahora)
     else:
         impresion = []
     # El resultado de la impresión viaja con la respuesta, no se queda en un registro que nadie
@@ -619,7 +625,6 @@ async def cobrar(pid: int, d: Cobro, u: dict = Depends(exige("camarero", "encarg
         cur.execute("UPDATE pedidos SET estado='cobrado', cerrado_en=NOW() WHERE id=%s", (pid,))
     # El cajón se abre con el cobro en efectivo y SOLO con el efectivo: con tarjeta no hay dinero
     # que meter, y un cajón que se abre en cada cobro acaba quedándose abierto toda la tarde.
-    # No se audita, porque la apertura tiene detrás un cobro que ya está apuntado en `pagos`.
     if d.metodo == "efectivo":
         comanda.abrir_cajon()
     await hub.emitir("mesas")
@@ -2088,6 +2093,11 @@ async def crear_estacion(d: NuevaEstacion, u: dict = Depends(exige("encargado"))
         raise HTTPException(409, "Ya existe una sección con esa clave")
     q("INSERT INTO estaciones (clave, nombre, icono, orden) VALUES (%s,%s,%s,%s)",
       (d.clave, d.nombre.strip(), d.icono, d.orden))
+    # Y su ajuste de impresora, vacío (mejora 6). Sin esta línea, una sección creada después de
+    # instalar NO PODÍA TENER IMPRESORA NUNCA: la migración solo sembró `impresora_<clave>` para
+    # las que existían entonces, y `PUT /api/ajustes/{clave}` contesta 404 si la clave no existe,
+    # así que no había manera de configurarla sin meter la fila a mano en la base.
+    q("INSERT IGNORE INTO ajustes (clave, valor) VALUES (%s, '')", (f"impresora_{d.clave}",))
     await hub.emitir("cocina_config")
     return q1("SELECT * FROM estaciones WHERE clave=%s", (d.clave,))
 

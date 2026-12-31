@@ -31,8 +31,13 @@ def _comanda():
 
 
 @pytest.fixture
-def ajustes(cliente, encargado):
-    """Pone ajustes y los deja como estaban, pase lo que pase en la prueba."""
+def ajustes(cliente, encargado, tmp_path):
+    """Pone ajustes y los deja como estaban, pase lo que pase en la prueba.
+
+    Declara de entrada la carpeta de comandas: desde el arreglo de la mejora 6, un destino de
+    fichero solo vale si cae dentro de `impresion_carpeta`, así que sin esto no se podría probar
+    nada contra fichero. Que haya que declararla es justo lo que se quería.
+    """
     previos = {}
 
     def poner(**kv):
@@ -41,6 +46,8 @@ def ajustes(cliente, encargado):
             previos.setdefault(clave, de_antes.get(clave, ""))
             r = cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": str(valor)})
             assert r.status_code == 200, r.text
+
+    poner(impresion_carpeta=str(tmp_path))
     yield poner
     for clave, valor in previos.items():
         cliente.put(f"/api/ajustes/{clave}", headers=encargado, json={"valor": valor})
@@ -254,3 +261,163 @@ def test_sin_la_biblioteca_el_tpv_sigue_funcionando(cliente, camarero, encargado
     # Y quien pida imprimir a mano recibe un 503 que dice qué instalar, no un 500.
     assert cliente.post("/api/impresion/prueba?estacion=plancha",
                         headers=encargado).status_code == 503
+
+
+# ─────────────── El arreglo: lo que NO puede bloquear ni desbordar ───────────────
+def test_la_impresion_no_corre_sobre_el_bucle_de_eventos(cliente, camarero, encargado, ajustes,
+                                                          pedido, monkeypatch):
+    """Lo más grave que tenía la mejora 6, y lo que esta prueba impide que vuelva.
+
+    El socket tiene hasta tres segundos de espera por estación, y antes de eso resuelve el nombre
+    de la máquina, que no tiene reloj ninguno. Corriendo sobre el bucle de eventos, una impresora
+    que traga paquetes sin contestar no bloquea solo la petición que la disparó: bloquea el
+    SERVICIO ENTERO, el KDS y el monitor de la barra incluidos.
+
+    La comprobación no mira nombres de hilo, que en el cliente de pruebas no son los de producción,
+    sino la única propiedad que importa: en el hilo donde se abre el socket **no puede haber un
+    bucle de eventos corriendo**. Si se vuelve a llamar en línea, `get_running_loop()` lo encuentra.
+    """
+    import asyncio
+
+    from app import comanda as c
+    visto = {}
+
+    def _finge_red(host, puerto, datos, espera=3.0):
+        try:
+            asyncio.get_running_loop()
+            visto["sobre_el_bucle"] = True
+        except RuntimeError:
+            visto["sobre_el_bucle"] = False
+
+    monkeypatch.setattr(c, "_a_red", _finge_red)
+    ajustes(impresion_activa="si", impresora_plancha="10.0.0.9:9100")
+    cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
+                 json={"producto_id": CHEESEBURGER, "cantidad": 1})
+    r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
+    assert r.status_code == 200, r.text
+    assert visto.get("sobre_el_bucle") is False, "el socket se ha abierto sobre el bucle de eventos"
+
+
+def test_la_conexion_lleva_reloj_y_el_plantón_no_tumba_la_comanda(cliente, camarero, cocina,
+                                                                   encargado, ajustes, pedido,
+                                                                   monkeypatch):
+    """La prueba que faltaba: el camino del TIEMPO DE ESPERA.
+
+    La que ya había usa el puerto 1, que rechaza al instante, así que nunca tocaba este camino: una
+    impresora que acepta el paquete y no contesta nunca es un fallo distinto al de una apagada.
+    """
+    from app import comanda as c
+    pedido_asi = {}
+
+    def _finge_create_connection(direccion, timeout=None, *a, **k):
+        pedido_asi["timeout"] = timeout
+        raise TimeoutError("la impresora no contesta")
+
+    monkeypatch.setattr(c.socket, "create_connection", _finge_create_connection)
+    ajustes(impresion_activa="si", impresora_plancha="impresora-plancha.local")
+    cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
+                 json={"producto_id": CHEESEBURGER, "cantidad": 1})
+    r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
+
+    assert r.status_code == 200, "un plantón de la impresora no puede devolver un error al camarero"
+    assert pedido_asi["timeout"], "la conexión se ha abierto SIN tiempo de espera"
+    assert 0 < pedido_asi["timeout"] <= 10
+    fallo = r.json()["impresion"][0]
+    assert fallo["ok"] is False and "TimeoutError" in fallo["motivo"]
+    # Y la comanda está en la pantalla de cocina, que es lo que no se puede perder.
+    assert any(x["pedido_id"] == pedido
+               for x in cliente.get("/api/kds", headers=cocina).json()["comandas"])
+
+
+def test_no_se_escribe_fuera_de_la_carpeta_de_comandas(cliente, camarero, encargado, ajustes,
+                                                        pedido, tmp_path):
+    """El destino sale de `ajustes`, y los ajustes los cambia cualquier encargado desde una
+    pantalla: sin acotar, «cambiar un ajuste» sería «añadir bytes al final de cualquier fichero en
+    el que el servicio pueda escribir»."""
+    fuera = tmp_path.parent / "fuera-de-la-carpeta.bin"
+    ajustes(impresion_activa="si", impresion_carpeta=str(tmp_path), impresora_plancha=str(fuera))
+    cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
+                 json={"producto_id": CHEESEBURGER, "cantidad": 1})
+    r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
+    assert r.status_code == 200
+    assert r.json()["impresion"][0]["ok"] is False
+    assert "fuera de la carpeta" in r.json()["impresion"][0]["motivo"]
+    assert not fuera.exists()
+    # Y con la carpeta sin declarar tampoco se escribe en ningún sitio.
+    dentro = tmp_path / "plancha.bin"
+    ajustes(impresion_carpeta="", impresora_plancha=str(dentro))
+    cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
+                 json={"producto_id": CHEESEBURGER, "cantidad": 1})
+    r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
+    assert "carpeta de comandas configurada" in r.json()["impresion"][0]["motivo"]
+    assert not dentro.exists()
+
+
+def test_el_fichero_de_comandas_tiene_tope(cliente, camarero, encargado, ajustes, pedido, tmp_path):
+    """Una impresora de fichero que nadie vacía llena el disco de la Raspberry, y con el disco
+    lleno no se cobra."""
+    papel = tmp_path / "plancha.bin"
+    papel.write_bytes(b"x" * 2048)
+    ajustes(impresion_activa="si", impresion_carpeta=str(tmp_path),
+            impresora_plancha=str(papel), impresion_tope_kb="1")
+    cliente.post(f"/api/pedidos/{pedido}/lineas", headers=camarero,
+                 json={"producto_id": CHEESEBURGER, "cantidad": 1})
+    r = cliente.post(f"/api/pedidos/{pedido}/enviar", headers=camarero)
+    assert r.json()["impresion"][0]["ok"] is False
+    assert "tope" in r.json()["impresion"][0]["motivo"]
+    assert papel.stat().st_size == 2048, "no se ha añadido ni un byte por encima del tope"
+
+
+def test_el_modulo_se_importa_sin_la_biblioteca(cliente, encargado):
+    """La decisión 2 del módulo, comprobada de verdad y no de mentira.
+
+    La otra prueba cambia la bandera `HAY_ESCPOS` con `monkeypatch`, que está bien para comprobar
+    las guardas, pero `escpos` sigue importado y la rama `except ImportError` NO SE EJECUTA NUNCA:
+    no demuestra lo que el módulo promete, que es que el servicio levanta en una máquina sin la
+    biblioteca. Esto lo comprueba en un proceso aparte, bloqueando el import de verdad.
+    """
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    codigo = """
+import sys
+
+class BloqueaEscpos:
+    def find_spec(self, nombre, ruta=None, destino=None):
+        if nombre == "escpos" or nombre.startswith("escpos."):
+            raise ImportError("escpos bloqueado a proposito por la prueba")
+        return None
+
+sys.meta_path.insert(0, BloqueaEscpos())
+import app.comanda as c
+print("HAY_ESCPOS", c.HAY_ESCPOS)
+print("DUMMY", c.Dummy)
+print("MENSAJE", "python-escpos" in c.FALTA_LA_BIBLIOTECA)
+"""
+    r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True,
+                       cwd=str(Path(__file__).resolve().parent.parent), timeout=120)
+    assert r.returncode == 0, f"el módulo no se importa sin la biblioteca:\n{r.stderr}"
+    assert "HAY_ESCPOS False" in r.stdout, r.stdout
+    assert "DUMMY None" in r.stdout and "MENSAJE True" in r.stdout
+
+
+def test_una_estacion_creada_en_caliente_puede_tener_impresora(cliente, encargado):
+    """Antes no podía tener NUNCA: la migración solo sembró el ajuste de las secciones que existían
+    al instalar, y `PUT /api/ajustes/{clave}` contesta 404 si la clave no existe."""
+    clave = "pruebaimpr"
+    _db().q("DELETE FROM ajustes WHERE clave=%s", (f"impresora_{clave}",))
+    _db().q("DELETE FROM estaciones WHERE clave=%s", (clave,))
+    try:
+        r = cliente.post("/api/estaciones", headers=encargado,
+                         json={"clave": clave, "nombre": "Prueba", "icono": "🖨", "orden": 99})
+        assert r.status_code == 201, r.text
+        # El ajuste existe y se puede poner, que es lo único que hacía falta.
+        assert cliente.put(f"/api/ajustes/impresora_{clave}", headers=encargado,
+                           json={"valor": "192.168.1.77"}).status_code == 200
+        d = cliente.get("/api/impresion", headers=encargado).json()
+        nueva = next(e for e in d["estaciones"] if e["clave"] == clave)
+        assert nueva["destino"] == "192.168.1.77"
+    finally:
+        _db().q("DELETE FROM ajustes WHERE clave=%s", (f"impresora_{clave}",))
+        _db().q("DELETE FROM estaciones WHERE clave=%s", (clave,))

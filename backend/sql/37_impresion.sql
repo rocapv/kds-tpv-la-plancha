@@ -15,13 +15,24 @@
 --     /var/tmp/plancha.bin  a fichero, que es como se prueba y como se guarda una copia
 --
 -- Vacío = esa estación no imprime, que es como quedan todas al instalar. Las estaciones no están
--- escritas aquí: viven en la tabla `estaciones` desde `09_estaciones.sql`, así que una sección nueva
--- solo necesita su ajuste, no una migración.
+-- escritas aquí: viven en la tabla `estaciones` desde `09_estaciones.sql`, y el INSERT de abajo
+-- siembra un ajuste por cada una de las que haya al aplicar esto. Una sección creada DESPUÉS, desde
+-- `POST /api/estaciones`, se siembra el suyo en ese mismo endpoint: este fichero no se entera de
+-- ella, y sin el ajuste no habría forma de ponerle impresora, porque `PUT /api/ajustes/{clave}`
+-- contesta 404 cuando la clave no existe. (El comentario anterior decía que bastaba con esto, y
+-- era falso: la sección nueva se quedaba sin poder imprimir para siempre.)
 SET NAMES utf8mb4;
 
 INSERT IGNORE INTO ajustes (clave, valor) VALUES
  ('impresion_activa', 'no'),   -- interruptor general; de fábrica, apagado
- ('impresion_ancho',  '42');   -- caracteres por línea: 42 son 80 mm, 32 son 58 mm
+ ('impresion_ancho',  '42'),   -- caracteres por línea: 42 son 80 mm, 32 son 58 mm
+ -- Cuando un destino es una ruta de fichero en vez de una impresora de red, tiene que caer DENTRO
+ -- de esta carpeta y el fichero no puede pasar del tope. Las dos cosas son guardas de seguridad:
+ -- el destino sale de `ajustes`, que cambia cualquier encargado desde una pantalla, y sin acotarlo
+ -- «cambiar un ajuste» se convierte en «añadir bytes al final de cualquier fichero en el que el
+ -- servicio pueda escribir». Vacío = no se permite imprimir a fichero.
+ ('impresion_carpeta', ''),
+ ('impresion_tope_kb', '2048');
 
 -- Una por cada estación que haya en la carta, todas vacías. Se crean desde la propia tabla de
 -- estaciones para que no haya que repetir aquí la lista y para que no falte ninguna.
