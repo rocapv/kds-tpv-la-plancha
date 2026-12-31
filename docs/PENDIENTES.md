@@ -177,6 +177,48 @@ sala (internet lo ignora) y `sentados` en `/api/mesas`. 6 pruebas en `test_plann
 - Si la duración de las reservas deja de ser única, la barra y el solape tienen que pasar a mirar
   la de cada reserva (lo avisa la propuesta).
 
+## Instalación reproducible y certificado (31/12/2026, mejoras 15 y 16)
+
+Hecho: `deploy/entorno.sh` es el único sitio donde se declaran rutas, usuario, puertos y nombres;
+las unidades de systemd, la configuración de nginx y la SQL de alta de la base son plantillas con
+marcas `@algo@` que sustituye `instalar.sh`. Y `deploy/certificado.sh` genera una CA propia del
+local y el certificado del servidor firmado por ella, con las instrucciones de instalación en la
+tableta. Lo que quedó fuera, dicho antes de que alguien lo suponga:
+
+- **Los vhosts de Apache de Raspa siguen literales a propósito**: `raspa/000-default.conf`,
+  `raspa/home.pr1.es*.conf` y `raspa/kds-pruebas.conf` se instalan a mano sobre un servidor que
+  comparten Jellyfin, el Director y todo lo demás que vive ahí, y `actualizar.sh` solo avisa de
+  que han cambiado. Volverlos plantilla multiplicaría la probabilidad de que alguien copiara a
+  `/etc/apache2` un fichero con `@PUERTO_API@` sin sustituir, que es peor fallo que una ruta
+  escrita a mano. Si algún día se empaquetan, van por el mismo camino que la de nginx.
+- **`deploy/pruebas_en_raspa.sh` solo copia `backend` y `frontend`**, así que en el árbol donde
+  corren las pruebas no hay `deploy/`: `test_despliegue.py` y `test_certificado.py` se saltan
+  enteros (lo dice el motivo del skip) salvo que se copie también esa carpeta. Mientras no lo
+  haga el propio guion, hay que copiarla a mano al directorio de pruebas. El guion no es de esta
+  mejora, así que aquí queda apuntado y no tocado.
+- **`cortafuegos.sh`, `copia.sh`, `restaurar.sh` y `raspa/actualizar.sh` no cargan `entorno.sh`**:
+  siguen leyendo sus propias variables (`KDS_RED`, `$HOME/copias/...`). Son de otras mejoras y se
+  tocan desde ahí; el día que lo hagan, lo suyo es cargar `entorno.sh` y borrar sus valores por
+  defecto. El caso que más importa es `actualizar.sh`, que lleva escritos `/var/www/kds_pruebas`
+  (hay `KDS_WEB_PRUEBAS` para eso) y `sudo systemctl restart kds-tpv`: con un `KDS_PREFIJO`
+  distinto reiniciaría **otro** servicio, o ninguno. Mientras no cargue `entorno.sh`, cambiar el
+  prefijo en una máquina que use el temporizador de actualización exige tocar también ese guion.
+- **`backend/sql/22_pedido_cliente.sql` no es idempotente**: al reaplicarlo sobre una base que ya
+  lo tiene da `ERROR 1826 Duplicate CHECK constraint name 'chk_solicitud_cantidad'`. No rompe la
+  instalación —`instalar.sh` lo avisa y sigue, y `raspa/migrar.sh` no lo repite porque lleva la
+  cuenta en la tabla `migraciones`—, pero contradice la regla escrita en el propio `migrar.sh` de
+  que las ampliaciones se puedan volver a pasar. Se arregla con `DROP CONSTRAINT IF EXISTS` antes
+  del `ADD CONSTRAINT`, o pasando la comprobación a la definición de la columna.
+- **La CA propia no tiene revocación.** Si la clave `ca-key.pem` se perdiera, la única salida es
+  `--rehacer-ca` y volver a instalar la CA en cada tableta: no hay CRL ni OCSP, que para una
+  decena de dispositivos en una red local no compensa montar. Por eso la clave de la CA se queda
+  en el servidor con permisos 600 y **nunca** se copia a un dispositivo: lo que viaja es `ca.crt`.
+- **El camino de Let's Encrypt está preparado, no andado**: `certificado.sh --letsencrypt` enlaza
+  el certificado si `/etc/letsencrypt/live/<dominio>` ya existe, y si no, dice exactamente qué
+  falta (complemento de DNS, credenciales, la orden de `certbot certonly` por DNS-01 y el gancho
+  de renovación). No llama a ningún ACME ni guarda ninguna credencial: eso es dar de alta un
+  dominio, y hoy no hay ninguno para el TPV.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»
