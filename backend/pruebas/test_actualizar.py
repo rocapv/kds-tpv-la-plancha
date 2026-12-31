@@ -97,10 +97,15 @@ def bar(tmp_path):
     git(pub, "config", "user.email", "prueba@local", entorno=entorno_git)
     git(pub, "config", "user.name", "Prueba", entorno=entorno_git)
 
-    # El contenido mínimo: el guion que se prueba y un publicar.sh de mentira que solo apunta que
-    # lo han llamado (el de verdad copia el frontal a /var/www y aquí no se toca nada).
+    # El contenido mínimo: el guion que se prueba, el `entorno.sh` de verdad —de donde saca las
+    # rutas y el nombre de la unidad— y un publicar.sh de mentira que solo apunta que lo han
+    # llamado (el de verdad copia el frontal a /var/www y aquí no se toca nada).
     (pub / "deploy/raspa").mkdir(parents=True)
     shutil.copy(GUION, pub / "deploy/raspa/actualizar.sh")
+    entorno = GUION.parent.parent / "entorno.sh"
+    if not entorno.is_file():
+        pytest.skip("falta deploy/entorno.sh, de donde el guion saca rutas y nombres")
+    shutil.copy(entorno, pub / "deploy/entorno.sh")
     (pub / "deploy/raspa/publicar.sh").write_text(
         '#!/usr/bin/env bash\necho "publicar $*" >> "${REGISTRO:?}"\n', encoding="utf-8")
     (pub / "docs").mkdir()
@@ -142,19 +147,22 @@ def bar(tmp_path):
             git(pub, "push", "-q", "origin", RAMA, entorno=entorno_git)
             return git(pub, "rev-parse", "HEAD", entorno=entorno_git)
 
-        def actualiza(self, *args, salud=None, is_active=0, firma=None, firmantes_puestos=True):
+        def actualiza(self, *args, salud=None, is_active=0, firma=None, firmantes_puestos=True,
+                      servicio="kds-prueba", extra=None):
             entorno = {**entorno_git,
                        "REGISTRO": str(registro),
                        "ESTADO_IS_ACTIVE": str(is_active),
                        "KDS_RAMA": RAMA,
-                       "KDS_SERVICIO": "kds-prueba",
                        "KDS_SYSTEMCTL": str(stub),
                        "KDS_SALUD_URL": salud or self.SALUD_MUERTA,
                        "KDS_SALUD_INTENTOS": "1",
                        "KDS_SALUD_ESPERA": "0"}
+            if servicio:
+                entorno["KDS_SERVICIO"] = servicio
             entorno["KDS_FIRMANTES"] = str(firmantes) if firmantes_puestos else str(tmp_path / "no-existe")
             if firma:
                 entorno["KDS_FIRMA"] = firma
+            entorno.update(extra or {})
             return correr(["bash", "deploy/raspa/actualizar.sh", *args], copia, entorno)
 
         def en_que_commit_esta(self):
@@ -250,6 +258,25 @@ def test_un_despliegue_sano_se_queda(bar):
     assert "deshaciendo" not in r.stderr
     assert bar.en_que_commit_esta() == nuevo
     assert (bar.ruta / "docs/nota.txt").read_text() == "version 2 firmada\n"
+
+
+def test_la_unidad_que_se_reinicia_sale_de_entorno_sh(bar):
+    """En una máquina con dos instalaciones, actualizar una NO puede reiniciar la otra.
+
+    El nombre de la unidad no está escrito a mano en el guion: sale del `KDS_PREFIJO` de
+    `deploy/entorno.sh`. Con prefijo «otrobar» se reinicia `otrobar-tpv` y nadie más.
+    """
+    antes = bar.en_que_commit_esta()
+    bar.publica("version 2 firmada\n")
+
+    r = bar.actualiza(servicio=None, extra={"KDS_PREFIJO": "otrobar"},
+                      salud=bar.SALUD_OK, is_active=3)
+
+    assert "otrobar-tpv no levanta" in r.stderr
+    apuntado = bar.lo_apuntado()
+    assert "restart otrobar-tpv" in apuntado
+    assert "kds-tpv" not in apuntado, "ha tocado la unidad de otra instalación"
+    assert bar.en_que_commit_esta() == antes
 
 
 def test_no_se_pisa_trabajo_sin_commitear(bar):

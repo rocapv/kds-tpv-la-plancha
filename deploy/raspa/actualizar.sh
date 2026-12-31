@@ -53,26 +53,34 @@
 # antes, se publica otra vez el frontal viejo y se reinicia. El bar se queda en la versión de ayer,
 # que es mala noticia, en vez de quedarse sin TPV, que es una noche perdida.
 #
-# Variables (todas con valor de fábrica; están para poder probar este guion sin tocar el bar):
+# ── De dónde salen las rutas y los nombres ───────────────────────────────────────────────────
+# De `deploy/entorno.sh`, que es el único sitio donde se declaran (mejora 15). Aquí había
+# escritos a mano el nombre de la unidad (`kds-tpv`), el puerto de la API y el document root del
+# sitio de pruebas. Eso, en una máquina con dos instalaciones —distinto `KDS_PREFIJO`, que es
+# justo para lo que existe— significaba que actualizar un local **reiniciaba el servicio del
+# otro** y le publicaba su frontal encima. No es un detalle de estilo.
+#
+# Variables propias de este guion (todas con valor de fábrica; están para poder probarlo sin
+# tocar el bar):
 #   KDS_RAMA            rama que se sigue                     (ASIR-KDS-TPV)
 #   KDS_FIRMA           exigir | avisar | no                  (exigir)
 #   KDS_FIRMANTES       lista de claves públicas que valen    ($HOME/.config/kds/firmantes)
-#   KDS_SERVICIO        unidad de systemd                     (kds-tpv)
+#   KDS_SERVICIO        unidad de systemd                     ($KDS_PREFIJO-tpv)
 #   KDS_SYSTEMCTL       con qué se manda a systemd            (sudo systemctl)
-#   KDS_SALUD_URL       a quién se le pregunta si está vivo   (http://127.0.0.1:8092/api/salud)
+#   KDS_SALUD_URL       a quién se le pregunta si está vivo   (127.0.0.1:$KDS_PUERTO_API)
 #   KDS_SALUD_INTENTOS  cuántas veces                         (6)
 #   KDS_SALUD_ESPERA    segundos entre intento e intento      (3)
 set -euo pipefail
-DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/entorno.sh"
+DIR="$KDS_RAIZ"
 RAMA="${KDS_RAMA:-ASIR-KDS-TPV}"
 FIRMA="${KDS_FIRMA:-exigir}"
 FIRMANTES="${KDS_FIRMANTES:-$HOME/.config/kds/firmantes}"
-SERVICIO="${KDS_SERVICIO:-kds-tpv}"
+SERVICIO="${KDS_SERVICIO:-$KDS_PREFIJO-tpv}"
 SYSTEMCTL="${KDS_SYSTEMCTL:-sudo systemctl}"
-SALUD_URL="${KDS_SALUD_URL:-http://127.0.0.1:8092/api/salud}"
+SALUD_URL="${KDS_SALUD_URL:-http://127.0.0.1:$KDS_PUERTO_API/api/salud}"
 SALUD_INTENTOS="${KDS_SALUD_INTENTOS:-6}"
 SALUD_ESPERA="${KDS_SALUD_ESPERA:-3}"
-export KDS_DB_SOCKET="${KDS_DB_SOCKET:-/run/mysqld/mysqld.sock}"
 cd "$DIR"
 
 # ─────────────── La firma ───────────────
@@ -218,9 +226,9 @@ if echo "$CAMBIADOS" | grep -qE '^frontend/'; then
   # vídeos, así que llevaban días dando por bueno código viejo y culpando al nuevo de fallos que
   # ya estaban arreglados. Una copia de pruebas que no se actualiza no avisa: miente. O se
   # publica junto con la de producción, o no tiene sentido tenerla.
-  if [ -d /var/www/kds_pruebas ]; then
-    echo "· pantallas del sitio de pruebas (:8093)"
-    bash deploy/raspa/publicar.sh "$DIR/frontend" /var/www/kds_pruebas
+  if [ -d "$KDS_WEB_PRUEBAS" ]; then
+    echo "· pantallas del sitio de pruebas ($KDS_WEB_PRUEBAS)"
+    bash deploy/raspa/publicar.sh "$KDS_RAIZ/frontend" "$KDS_WEB_PRUEBAS"
   fi
 fi
 
