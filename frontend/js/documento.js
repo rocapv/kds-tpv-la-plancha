@@ -25,6 +25,9 @@ function textoDocumento(d, factura = null) {
   filas.push(raya, col('CONCEPTO', 'IMPORTE'));
   lineasDocumento(d).forEach(l => filas.push(
     col(`${l.cantidad} x ${l.producto}`, euro(l.cantidad * l.precio_cent)),
+    // Lo elegido va debajo y SIN importe propio: su precio ya está dentro del de la línea, así
+    // que repetirlo aquí descuadraría la suma a ojo de quien lee el ticket (mejora 5).
+    ...((l.modificadores || []).length ? [`    ${l.modificadores.map(m => m.nombre).join(', ')}`] : []),
     ...(l.notas ? [`    (${l.notas})`] : [])));
   filas.push(raya,
     col(`Base imponible`, euro(factura ? factura.base_cent : d.base_cent)),
@@ -186,8 +189,10 @@ function textoFacturaDeCobro(doc) {
       ...(doc.cliente_direccion ? [doc.cliente_direccion] : []));
   }
   filas.push(raya, col('CONCEPTO', 'IMPORTE'));
-  doc.lineas.forEach(l => filas.push(col(`${l.cantidad ? l.cantidad + ' x ' : ''}${l.producto}`,
-    euro(l.importe_cent))));
+  doc.lineas.forEach(l => filas.push(
+    col(`${l.cantidad ? l.cantidad + ' x ' : ''}${l.producto}`, euro(l.importe_cent)),
+    // Aquí los modificadores llegan ya como lista de nombres (ver `facturacion.publica`).
+    ...((l.modificadores || []).length ? [`    ${l.modificadores.join(', ')}`] : [])));
   filas.push(raya, col('Base imponible', euro(doc.base_cent)),
     col(`IVA ${doc.iva_pct} %`, euro(doc.iva_cent)), col('TOTAL', euro(doc.total_cent)),
     raya, 'Documento con validez fiscal', 'Gracias por su visita');

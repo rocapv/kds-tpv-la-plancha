@@ -33,6 +33,7 @@ from datetime import datetime
 
 from fastapi import HTTPException
 
+from . import modificadores
 from .db import conn, q, q1
 
 CUENTA_ENTERA = 0          # `pago_id` de la factura que cubre todo el pedido
@@ -413,16 +414,21 @@ def _lineas_de(f: dict) -> list[dict]:
     escribe con su nombre: en una factura no puede faltar un céntimo sin explicación.
     """
     if f["pago_id"] == CUENTA_ENTERA:
-        lineas = q("""SELECT l.cantidad, l.precio_cent, pr.nombre AS producto
-                      FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
-                      WHERE l.pedido_id=%s AND l.estado<>'anulada' ORDER BY l.id""",
-                   (f["pedido_id"],))
+        lineas = modificadores.de_lineas(
+            q("""SELECT l.id, l.cantidad, l.precio_cent, pr.nombre AS producto
+                 FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
+                 WHERE l.pedido_id=%s AND l.estado<>'anulada' ORDER BY l.id""",
+              (f["pedido_id"],)))
     else:
-        lineas = q("""SELECT l.cantidad, l.precio_cent, pr.nombre AS producto
-                      FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
-                      WHERE l.pago_id=%s ORDER BY l.id""", (f["pago_id"],))
+        lineas = modificadores.de_lineas(
+            q("""SELECT l.id, l.cantidad, l.precio_cent, pr.nombre AS producto
+                 FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
+                 WHERE l.pago_id=%s ORDER BY l.id""", (f["pago_id"],)))
     detalle = [{"cantidad": l["cantidad"], "producto": l["producto"],
                 "precio_cent": l["precio_cent"],
+                # Lo elegido va en la propia línea de la factura: el cliente tiene que poder ver
+                # por qué su hamburguesa costó 11,50 y no 10,50 (mejora 5).
+                "modificadores": [m["nombre"] for m in l.get("modificadores") or []],
                 "importe_cent": l["cantidad"] * l["precio_cent"]} for l in lineas]
     resto = f["total_cent"] - sum(l["importe_cent"] for l in detalle)
     if resto > 0:

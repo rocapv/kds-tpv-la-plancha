@@ -19,7 +19,8 @@ from .red import es_de_la_lan
 from .auth import (abrir_sesion, cerrar_sesion, cifrar_clave, exige, exige_nivel,
                    usuario, usuario_de_token)
 from . import almacen, clientes, comensales, cuenta, facturacion, mesaqr, pedido_cliente, reservas
-from . import auditoria, gestoria, intentos, parque, pasarela, rutas_seguridad
+from . import auditoria, gestoria, intentos, modificadores, parque, pasarela
+from . import rutas_seguridad
 from .db import conn, q, q1
 from .simulacion import simulacion
 
@@ -30,6 +31,7 @@ app.include_router(rutas_seguridad.router)
 app.include_router(parque.router)              # /api/parque: estado de la instalación (mejora 13)
 app.include_router(gestoria.router)             # /api/gestoria: libro de facturas (mejora 11)
 app.include_router(pasarela.router)             # /api/pasarela: cobro con tarjeta (mejora 12)
+app.include_router(modificadores.router)        # modificadores de la carta (mejora 5)
 FRONT = Path(__file__).resolve().parents[2] / "frontend"
 def estaciones_validas() -> tuple[str, ...]:
     """Las secciones de cocina viven en la tabla `estaciones` (ver 09_estaciones.sql): abrir un
@@ -150,6 +152,9 @@ class NuevaLinea(BaseModel):
     producto_id: int
     cantidad: int = Field(1, ge=1, le=50)
     notas: str | None = Field(None, max_length=120)
+    # Qué se ha elegido de cada grupo de modificadores (36_modificadores.sql). El tope de 20 no es
+    # por el precio sino por el papel: una comanda con treinta extras no se lee en la plancha.
+    modificadores: list[int] | None = Field(None, max_length=20)
 
 
 class CambioEstado(BaseModel):
@@ -319,9 +324,10 @@ def pedido_completo(pid: int):
               JOIN empleados e ON e.id=p.empleado_id WHERE p.id=%s""", (pid,))
     if not p:
         raise HTTPException(404, "Pedido no encontrado")
-    p["lineas"] = q("""SELECT l.*, pr.nombre AS producto, pr.alergenos FROM lineas_pedido l
-                       JOIN productos pr ON pr.id=l.producto_id
-                       WHERE l.pedido_id=%s ORDER BY l.id""", (pid,))
+    p["lineas"] = modificadores.de_lineas(
+        q("""SELECT l.*, pr.nombre AS producto, pr.alergenos FROM lineas_pedido l
+             JOIN productos pr ON pr.id=l.producto_id
+             WHERE l.pedido_id=%s ORDER BY l.id""", (pid,)))
     p["total_cent"] = sum(l["cantidad"] * l["precio_cent"] for l in p["lineas"] if l["estado"] != "anulada")
     p["pagos"] = q("SELECT * FROM pagos WHERE pedido_id=%s ORDER BY id", (pid,))
     p["pagado_cent"] = sum(g["importe_cent"] for g in p["pagos"])
@@ -430,9 +436,13 @@ def catalogo(todo: bool = False, u: dict = Depends(usuario)):
     marcados = {}
     for f in q("SELECT producto_id, alergeno FROM producto_alergenos"):
         marcados.setdefault(f["producto_id"], []).append(f["alergeno"])
+    grupos = modificadores.de_productos([p["id"] for p in prods])
     for p in prods:
         p["alergenos_claves"] = marcados.get(p["id"], [])
         p["foto_url"] = p.get("foto") or f"/api/productos/{p['id']}/foto.svg"
+        # Los grupos de modificadores viajan con la carta para que el TPV pueda preguntar sin una
+        # petición por producto: con la cocina llena, cada ida y vuelta se nota en el dedo.
+        p["modificadores"] = grupos.get(p["id"], [])
     for c in cats:
         c["productos"] = [p for p in prods if p["categoria_id"] == c["id"]]
     return cats
@@ -488,9 +498,20 @@ async def anadir_linea(pid: int, d: NuevaLinea, u: dict = Depends(exige("camarer
         raise HTTPException(404, "Producto no disponible")
     if not pr["disponible"]:
         raise HTTPException(409, f"{pr['nombre']} está agotado")
-    q("""INSERT INTO lineas_pedido (pedido_id, producto_id, cantidad, precio_cent, notas, estacion)
-         VALUES (%s,%s,%s,%s,%s,%s)""",
-      (pid, d.producto_id, d.cantidad, pr["precio_cent"], d.notas or None, pr["estacion"]))
+    # Los modificadores se comprueban ANTES de escribir nada (mínimos, máximos, que sean de este
+    # producto) y su precio entra en el unitario congelado de la línea, no se suma aparte: ver la
+    # cabecera de `modificadores.py` para por qué.
+    extra, elegidos = modificadores.validar(d.producto_id, d.modificadores)
+    precio = pr["precio_cent"] + extra
+    if precio < 0:
+        raise HTTPException(422, "Con esos modificadores la línea saldría a precio negativo: "
+                                 "revisa los descuentos de la carta")
+    with conn() as c, c.cursor() as cur:
+        cur.execute("""INSERT INTO lineas_pedido (pedido_id, producto_id, cantidad, precio_cent,
+                                                  notas, estacion)
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (pid, d.producto_id, d.cantidad, precio, d.notas or None, pr["estacion"]))
+        modificadores.guardar(cur, cur.lastrowid, elegidos)
     await hub.emitir("mesas")
     return pedido_completo(pid)
 
@@ -645,6 +666,9 @@ def kds(estacion: str | None = None, pantalla: str | None = None, limite: int = 
                       WHERE l.estado IN ('enviada','preparando','lista') {filtro}
                         AND l.pedido_id IN ({marcas})
                       ORDER BY l.enviada_en, l.pedido_id, l.id""", (*args, *ids))
+        # «Sin cebolla» va EN LA TARJETA de cocina, no en una nota aparte: es lo que hay que hacer
+        # distinto, y si no llega aquí el plato vuelve de la mesa (mejora 5).
+        filas = modificadores.de_lineas(filas)
         for f in filas:
             c = comandas.setdefault(f["pedido_id"], {
                 "pedido_id": f["pedido_id"], "mesa": f["mesa"], "tipo": f["tipo"],

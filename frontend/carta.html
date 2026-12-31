@@ -50,6 +50,26 @@
   <div class="fila"><button id="p-cancelar">Cancelar</button><button id="p-ok" class="primario">Guardar</button></div>
 </dialog>
 
+<!-- Modificadores y variantes (mejora 5). Un grupo es una pregunta («Punto de la carne») con su
+     mínimo y su máximo; las opciones son las respuestas, cada una con su precio en céntimos, que
+     puede ser 0 («sin cebolla») o negativo («sin queso, −0,50»). El mínimo es lo que convierte la
+     variante en obligatoria: con 1, el TPV no deja mandar el plato a cocina sin elegir. -->
+<dialog id="d-mods">
+  <h3 id="m-titulo"></h3>
+  <div id="m-grupos"></div>
+  <fieldset>
+    <legend>Grupo nuevo</legend>
+    <div class="fila">
+      <input id="m-nombre" placeholder="Punto de la carne" maxlength="40" style="flex:1">
+      <label>Min. <input id="m-min" type="number" min="0" max="20" value="0" style="width:4.5em"></label>
+      <label>Max. <input id="m-max" type="number" min="1" max="20" value="1" style="width:4.5em"></label>
+      <button id="m-anadir" class="primario">Anadir grupo</button>
+    </div>
+    <p class="tenue">Minimo 1 = hay que elegir si o si. Maximo mayor que 1 = se pueden marcar varias.</p>
+  </fieldset>
+  <div class="fila"><button id="m-cerrar">Cerrar</button></div>
+</dialog>
+
 <dialog id="d-cat">
   <h3 id="c-titulo">Nueva categoría</h3>
   <div class="fila">
@@ -142,6 +162,7 @@ async function cargar() {
               : '<span class="estado preparando">agotado</span>'}</td>
         <td class="num">
           <button data-edit="${p.id}">Editar</button>
+          <button data-mods="${p.id}" title="Grupos de modificadores: punto de la carne, extras…">Variantes${(p.modificadores || []).length ? ` (${p.modificadores.length})` : ''}</button>
           ${p.activo ? `<button data-agotar="${p.id}" data-val="${p.disponible ? 0 : 1}">${p.disponible ? 'Agotado' : 'Reponer'}</button>
                         <button data-baja="${p.id}" class="mal">Baja</button>`
                      : `<button data-alta="${p.id}" class="ok">Reactivar</button>`}
@@ -151,6 +172,8 @@ async function cargar() {
   const todos = cats.flatMap(c => c.productos);
   const pulsar = (sel, fn) => $('#carta').querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
   pulsar('[data-edit]', b => abrirProd(todos.find(p => p.id == b.dataset.edit)));
+  pulsar('[data-mods]', b => abrirMods(+b.dataset.mods,
+                                       todos.find(p => p.id == b.dataset.mods).nombre));
   pulsar('[data-agotar]', async b => { await api('/productos/' + b.dataset.agotar, { method: 'PATCH', body: { disponible: b.dataset.val === '1' } }); cargar(); });
   pulsar('[data-baja]', async b => { if (confirm('¿Quitar este producto de la carta?')) { await api('/productos/' + b.dataset.baja, { method: 'DELETE' }); cargar(); } });
   pulsar('[data-alta]', async b => { await api('/productos/' + b.dataset.alta, { method: 'PATCH', body: { activo: true } }); cargar(); });
@@ -201,6 +224,80 @@ $('#p-ok').onclick = async () => {
     $('#d-prod').close(); cargar(); aviso('Guardado', 'ok');
   } catch (e) { aviso(e.message, 'error'); }
 };
+
+// ── Modificadores y variantes (mejora 5) ──
+// Un grupo es una pregunta con respuestas tasadas; la nota libre sigue estando para lo que no
+// cabe en ninguna. El precio se teclea en euros y viaja en céntimos: esa multiplicación es el
+// único sitio de toda la carta donde el usuario escribe un decimal.
+let prodMods = null;
+
+async function abrirMods(pid, nombre) {
+  prodMods = pid;
+  $('#m-titulo').textContent = 'Variantes de ' + nombre;
+  await pintarMods();
+  $('#d-mods').showModal();
+}
+
+const aCentimos = t => Math.round((parseFloat(String(t || '0').replace(',', '.')) || 0) * 100);
+
+async function pintarMods() {
+  const grupos = await api(`/productos/${prodMods}/modificadores`);
+  $('#m-grupos').innerHTML = grupos.length ? grupos.map(g => `
+    <fieldset class="${g.activo ? '' : 'baja'}">
+      <legend>${esc(g.nombre)} · ${g.minimo === 0 ? 'opcional' : 'min. ' + g.minimo} · max. ${g.maximo}${g.activo ? '' : ' · DE BAJA'}</legend>
+      <table>${g.opciones.map(o => `<tr class="${o.activo ? '' : 'baja'}">
+        <td>${esc(o.nombre)}</td>
+        <td class="num">${o.precio_cent ? (o.precio_cent > 0 ? '+' : '-') + euro(Math.abs(o.precio_cent)) : '—'}</td>
+        <td class="num"><button data-opcion="${o.id}" data-cent="${o.precio_cent}">Precio</button>
+            ${o.activo ? `<button data-baja-op="${o.id}" class="mal">Quitar</button>` : ''}</td>
+      </tr>`).join('')}</table>
+      <div class="fila">
+        <input data-nueva="${g.id}" placeholder="Opcion nueva" maxlength="40" style="flex:1">
+        <input data-precio="${g.id}" placeholder="0,00" style="width:7em">
+        <button data-add-op="${g.id}">Anadir opcion</button>
+        ${g.activo ? `<button data-baja-grupo="${g.id}" class="mal">Quitar grupo</button>` : ''}
+      </div>
+    </fieldset>`).join('') : '<p class="tenue">Este producto no tiene variantes.</p>';
+
+  $('#m-grupos').querySelectorAll('[data-add-op]').forEach(b => b.onclick = async () => {
+    const gid = b.dataset.addOp;
+    const nombre = $(`[data-nueva="${gid}"]`).value.trim();
+    if (!nombre) return aviso('Falta el nombre de la opcion', 'error');
+    try {
+      await api(`/modificador-grupos/${gid}/opciones`, { method: 'POST',
+        body: { nombre, precio_cent: aCentimos($(`[data-precio="${gid}"]`).value) } });
+      await pintarMods(); cargar();
+    } catch (e) { aviso(e.message, 'error'); }
+  });
+  $('#m-grupos').querySelectorAll('[data-opcion]').forEach(b => b.onclick = async () => {
+    const puesto = prompt('Precio del modificador en euros (0 = sin coste, negativo = descuento):',
+                          (b.dataset.cent / 100).toFixed(2));
+    if (puesto === null) return;
+    try { await api(`/modificadores/${b.dataset.opcion}`, { method: 'PATCH', body: { precio_cent: aCentimos(puesto) } }); await pintarMods(); }
+    catch (e) { aviso(e.message, 'error'); }
+  });
+  $('#m-grupos').querySelectorAll('[data-baja-op]').forEach(b => b.onclick = async () => {
+    if (!confirm('Quitar esta opcion de la carta? Lo ya vendido con ella se conserva.')) return;
+    await api(`/modificadores/${b.dataset.bajaOp}`, { method: 'DELETE' }); await pintarMods();
+  });
+  $('#m-grupos').querySelectorAll('[data-baja-grupo]').forEach(b => b.onclick = async () => {
+    if (!confirm('Quitar el grupo entero? Lo ya vendido con el se conserva.')) return;
+    await api(`/modificador-grupos/${b.dataset.bajaGrupo}`, { method: 'DELETE' });
+    await pintarMods(); cargar();
+  });
+}
+
+$('#m-anadir').onclick = async () => {
+  const nombre = $('#m-nombre').value.trim();
+  if (nombre.length < 2) return aviso('Falta el nombre del grupo', 'error');
+  try {
+    await api(`/productos/${prodMods}/modificadores`, { method: 'POST',
+      body: { nombre, minimo: +$('#m-min').value || 0, maximo: +$('#m-max').value || 1 } });
+    $('#m-nombre').value = '';
+    await pintarMods(); cargar();
+  } catch (e) { aviso(e.message, 'error'); }
+};
+$('#m-cerrar').onclick = () => $('#d-mods').close();
 
 function abrirCat(c = null) {
   editandoCat = c;

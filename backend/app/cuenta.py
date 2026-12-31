@@ -15,14 +15,17 @@ solo decide **cuánto le toca a cada uno** y deja la marca de quién pagó qué.
 """
 from fastapi import HTTPException
 
+from . import modificadores
 from .db import q, q1
 
 
 def _lineas(pedido_id: int) -> list[dict]:
-    return q("""SELECT l.id, l.comensal_id, l.cantidad, l.precio_cent, l.pago_id, l.estado,
+    return modificadores.de_lineas(
+        q("""SELECT l.id, l.comensal_id, l.cantidad, l.precio_cent, l.pago_id, l.estado,
                        pr.nombre AS producto
                 FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
-                WHERE l.pedido_id=%s AND l.estado<>'anulada' ORDER BY l.id""", (pedido_id,))
+                WHERE l.pedido_id=%s AND l.estado<>'anulada' ORDER BY l.id""",
+          (pedido_id,)))
 
 
 def _importe(lineas: list[dict]) -> int:
@@ -150,8 +153,9 @@ def documento_de_pago(pago_id: int) -> dict:
               LEFT JOIN mesas m ON m.id=pe.mesa_id WHERE p.id=%s""", (pago_id,))
     if not g:
         raise HTTPException(404, "Ese pago no existe")
-    lineas = q("""SELECT l.cantidad, l.precio_cent, pr.nombre AS producto
-                  FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
-                  WHERE l.pago_id=%s ORDER BY l.id""", (pago_id,))
+    lineas = modificadores.de_lineas(
+        q("""SELECT l.id, l.cantidad, l.precio_cent, pr.nombre AS producto
+             FROM lineas_pedido l JOIN productos pr ON pr.id=l.producto_id
+             WHERE l.pago_id=%s ORDER BY l.id""", (pago_id,)))
     hermanos = q1("SELECT COUNT(*) n FROM pagos WHERE pedido_id=%s", (g["pedido_id"],))["n"]
     return {"pago": g, "lineas": lineas, "de_varios": hermanos > 1, "pagos_de_la_mesa": hermanos}

@@ -109,12 +109,18 @@ function firmaDe(c) {
 // Una línea se repinta solo si cambia algo suyo. Antes la firma miraba nada más el estado,
 // así que cambiar la cantidad o una nota no se veía hasta el siguiente cambio de estado.
 function firmaLinea(l) {
-  return [l.id, l.estado, l.cantidad, l.producto, l.notas || '', l.estacion].join('');
+  // Los modificadores entran en la firma: si no, cambiar «al punto» por «muy hecha» no
+  // repintaría la tarjeta y la plancha seguiría leyendo lo de antes.
+  return [l.id, l.estado, l.cantidad, l.producto, l.notas || '', l.estacion,
+          (l.modificadores || []).map(m => m.nombre).join('|')].join('');
 }
 
 function htmlLinea(l) {
+  // Lo elegido se pinta como la nota y con el mismo aviso: para la plancha, «sin cebolla» y
+  // «sin gluten» son la misma clase de instrucción, y las dos tienen que saltar a la vista.
+  const mods = (l.modificadores || []).map(m => m.nombre).join(', ');
   return `<b>${l.cantidad}×</b>
-      <span>${esc(l.producto)}${l.notas ? `<span class="nota">⚠ ${esc(l.notas)}</span>` : ''}</span>
+      <span>${esc(l.producto)}${mods ? `<span class="nota">⚠ ${esc(mods)}</span>` : ''}${l.notas ? `<span class="nota">⚠ ${esc(l.notas)}</span>` : ''}</span>
       <span class="est">${estacion.includes(',') || !estacion ? l.estacion + ' · ' : ''}${l.estado}</span>`;
 }
 

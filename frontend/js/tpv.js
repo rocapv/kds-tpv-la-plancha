@@ -166,7 +166,10 @@ function verCarta() {
        ${esc(p.nombre)}${p.alergenos ? `<span class="alerg">⚠ ${esc(p.alergenos)}</span>` : ''}
        <span>${p.disponible ? euro(p.precio_cent) : 'AGOTADO'}</span></button>`).join('');
   $('#productos').querySelectorAll('button').forEach(b => {
-    b.onclick = () => anadir(+b.dataset.p);                       // clic = añadir directo
+    // Clic = añadir directo, salvo que el producto tenga algo OBLIGATORIO que elegir (un grupo
+    // con mínimo, como el punto de la carne): eso no se puede saltar, así que abre el diálogo.
+    // Los extras opcionales siguen estando a una pulsación larga, para no frenar la barra.
+    b.onclick = () => (hayQueElegir(+b.dataset.p) ? pedirNota(+b.dataset.p) : anadir(+b.dataset.p));
     b.oncontextmenu = e => { e.preventDefault(); pedirNota(+b.dataset.p); }; // clic derecho = con nota
     let t; b.onpointerdown = () => t = setTimeout(() => pedirNota(+b.dataset.p), 600); // pulsación larga en táctil
     b.onpointerup = b.onpointerleave = () => clearTimeout(t);
@@ -177,6 +180,59 @@ function verCarta() {
 function buscarProducto(id) {
   for (const c of catalogo) for (const p of c.productos) if (p.id === id) return p;
 }
+function hayQueElegir(id) {
+  return (buscarProducto(id)?.modificadores || []).some(g => g.minimo > 0);
+}
+
+// ── Modificadores: «punto de la carne», «extras» (mejora 5) ──
+// Se pintan como casillas, y el máximo del grupo se aplica al vuelo: cuando se llena, las que
+// quedan se deshabilitan en vez de dejar elegir y protestar después. El servidor lo valida igual.
+function pintarModificadores(pr) {
+  const grupos = pr.modificadores || [];
+  $('#n-modificadores').innerHTML = grupos.map(g => `
+    <div class="grupo-mod" data-grupo="${g.id}" data-min="${g.minimo}" data-max="${g.maximo}">
+      <p class="tenue">${esc(g.nombre)}${g.minimo > 0 ? ' · obligatorio' : ''}${g.maximo > 1 ? ` · hasta ${g.maximo}` : ''}</p>
+      <div class="fila">${g.opciones.map(o => `
+        <label><input type="checkbox" data-mod="${o.id}" data-cent="${o.precio_cent}">
+          ${esc(o.nombre)}${o.precio_cent ? ` <small>${o.precio_cent > 0 ? '+' : '−'}${euro(Math.abs(o.precio_cent))}</small>` : ''}</label>`).join('')}
+      </div>
+    </div>`).join('');
+  $('#n-modificadores').querySelectorAll('input[data-mod]').forEach(c => c.onchange = () => {
+    aplicarTopes();
+    pintarPrecioElegido(pr);
+  });
+  aplicarTopes();
+  pintarPrecioElegido(pr);
+}
+
+function aplicarTopes() {
+  $('#n-modificadores').querySelectorAll('.grupo-mod').forEach(g => {
+    const cajas = [...g.querySelectorAll('input[data-mod]')];
+    const puestas = cajas.filter(c => c.checked).length;
+    const tope = +g.dataset.max;
+    cajas.forEach(c => { c.disabled = !c.checked && puestas >= tope; });
+  });
+}
+
+function modificadoresElegidos() {
+  return [...$('#n-modificadores').querySelectorAll('input[data-mod]:checked')].map(c => +c.dataset.mod);
+}
+
+function faltaElegir() {
+  for (const g of $('#n-modificadores').querySelectorAll('.grupo-mod')) {
+    const puestas = [...g.querySelectorAll('input[data-mod]:checked')].length;
+    if (puestas < +g.dataset.min) return g.querySelector('p').textContent.split(' ·')[0];
+  }
+  return null;
+}
+
+function pintarPrecioElegido(pr) {
+  const extra = [...$('#n-modificadores').querySelectorAll('input[data-mod]:checked')]
+    .reduce((n, c) => n + (+c.dataset.cent), 0);
+  const cantidad = +$('#n-cant').value || 1;
+  $('#n-ok').textContent = `Añadir · ${euro((pr.precio_cent + extra) * cantidad)}`;
+}
+
 function pedirNota(id) {
   productoElegido = id;
   const pr = buscarProducto(id);
@@ -186,6 +242,8 @@ function pedirNota(id) {
   av.hidden = !pr.alergenos;
   $('#n-texto').value = '';
   $('#n-cant').value = 1;
+  pintarModificadores(pr);
+  $('#n-cant').oninput = () => pintarPrecioElegido(pr);
   $('#d-nota').showModal();
 }
 $('#d-nota').querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
@@ -194,14 +252,17 @@ $('#d-nota').querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
 });
 $('#n-cancelar').onclick = () => $('#d-nota').close();
 $('#n-ok').onclick = async () => {
-  await anadir(productoElegido, +$('#n-cant').value || 1, $('#n-texto').value.trim());
+  const falta = faltaElegir();
+  if (falta) return aviso(`Falta elegir: ${falta}`, 'error');
+  await anadir(productoElegido, +$('#n-cant').value || 1, $('#n-texto').value.trim(),
+               modificadoresElegidos());
   $('#d-nota').close();
 };
 
-async function anadir(productoId, cantidad = 1, notas = null) {
+async function anadir(productoId, cantidad = 1, notas = null, mods = null) {
   if (!pedido) return;
   try {
-    pedido = await api(`/pedidos/${pedido.id}/lineas`, { method: 'POST', body: { producto_id: productoId, cantidad, notas } });
+    pedido = await api(`/pedidos/${pedido.id}/lineas`, { method: 'POST', body: { producto_id: productoId, cantidad, notas, modificadores: mods } });
     pintarTicket();
   } catch (e) { aviso(e.message, 'error'); }
 }
@@ -223,6 +284,7 @@ function pintarTicket() {
       <span>${euro(l.cantidad * l.precio_cent)}</span>
       ${l.estado === 'anulada' || l.estado === 'servida' ? '<span></span>' : `<button data-borrar="${l.id}" title="Quitar">✕</button>`}
       ${l.alergenos ? `<span class="alerg">⚠ ${esc(l.alergenos)}</span>` : ''}
+      ${(l.modificadores || []).length ? `<span class="nota">${esc(l.modificadores.map(m => m.nombre).join(', '))}</span>` : ''}
       ${l.notas ? `<span class="nota">${esc(l.notas)}</span>` : ''}
     </div>`).join('') || '<p class="tenue">Sin productos</p>';
   $('#lineas').querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {

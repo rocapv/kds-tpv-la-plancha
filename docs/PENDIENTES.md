@@ -379,6 +379,24 @@ usan `iva_pct`, `local_*`, `aviso_min`, `critico_min` y poco más) y dejar la ta
 gestión. No es una línea: hay que mirar qué lee cada pantalla antes de recortar, porque quitar de
 más deja el TPV pintando mal y sin avisar.
 
+## Bloque 2: lo que queda fuera (31/12/2026, mejoras 5 a 8)
+
+**Modificadores (mejora 5).** La elección está en el TPV, que es lo que pedía el encargo. Lo que
+queda:
+
+- **Desde el móvil del cliente no se pueden elegir.** `POST /api/publico/visita/pedido` no sabe
+  preguntar, así que un plato pedido desde la mesa entra sin modificadores. Por eso el «Punto de la
+  carne» que siembra `36_modificadores.sql` va con `minimo = 0` y no con 1: con el mínimo puesto, la
+  hamburguesa quedaría o imposible de pedir desde la mesa, o pedible saltándose la regla, y las dos
+  cosas son peores que no exigirlo todavía. **El día que la app pregunte, el mínimo pasa a 1 con un
+  UPDATE de una línea** — y hasta entonces un local que de verdad lo necesite puede ponerlo a 1 y
+  quitar el pedido desde el móvil de esa categoría.
+- No hay **modificadores por grupo de productos**: se dan de alta producto a producto, así que una
+  carta con veinte hamburguesas pide repetir «Extras» veinte veces. Lo suyo sería poder colgarlos de
+  la categoría y heredarlos.
+- El **TPV no deja editar los modificadores de una línea ya puesta**: se quita y se vuelve a añadir.
+  Con la línea ya en cocina eso es lo correcto; con la línea todavía pendiente, es un paso de más.
+
 ## Pendiente de construir
 
 - La corrección que traía `PROPUESTA_GRUPOS_Y_FACTURACION.md` —«al cerrar el día ya no se puede»
