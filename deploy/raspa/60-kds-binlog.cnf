@@ -1,0 +1,59 @@
+# Registro binario para la recuperación al minuto de kds_tpv (31/12/2026, orden de RocaPV).
+#
+# Hasta hoy `log_bin` estaba a 0 en esta máquina, y eso tenía dos consecuencias que no se veían:
+# las copias incrementales del proyecto salían con código 2, y la copia COMPLETA del repositorio
+# —que usa `--master-data=2`— habría fallado también. O sea que no era un detalle de afinado:
+# era una de las tres razones por las que el bar llevaba desde septiembre sin copias.
+#
+# Va en un fichero propio y no dentro de `50-server.cnf` porque ese es del paquete de Debian y
+# una actualización lo reescribe. Los `.cnf` de este directorio se leen en orden, así que el 60
+# entra después del 50 y manda.
+#
+# OJO: esta MariaDB no es solo del TPV. La comparten otros proyectos de esta máquina, así que
+# estas opciones les afectan a todos. Por eso están acotadas: siete días y 100 MB por fichero.
+[mysqld]
+
+# Dónde. Fuera del datadir a propósito: así una copia del directorio de datos no se lleva además
+# los registros binarios, que ya se copian aparte y por su cuenta.
+log_bin = /var/log/mysql/mariadb-bin
+
+# ROW y no MIXED (que era lo que había). Para recuperar hasta el minuto anterior al fallo hace
+# falta que el registro se pueda reproducir dando SIEMPRE el mismo resultado; MIXED puede anotar
+# la sentencia en vez de la fila, y una sentencia no determinista reproduce distinto. En una base
+# que lleva dinero cobrado y una cadena de huellas de facturas, eso no se negocia. Ocupa algo más
+# y aquí da igual: la base entera son 7 MB.
+binlog_format = ROW
+
+# Siete días. La copia completa es DIARIA (kds-copia-bar.timer, 05:30), así que con siete días de
+# registro siempre se puede volver a cualquier instante de la última semana. Más no añade nada y
+# llena la tarjeta.
+binlog_expire_logs_seconds = 604800
+
+# 100 MB por fichero: suficiente para que no haya mil ficheros y poco para copiarlo rápido.
+max_binlog_size = 100M
+
+# ── Y esto, que no es opcional: sin ello, encender log_bin ROMPE las migraciones ──────────────
+# Con `log_bin` encendido, MariaDB exige el privilegio SUPER para crear disparadores y funciones
+# almacenadas. `30_auditoria.sql` crea disparadores y el usuario de la aplicación no tiene SUPER
+# —ni debe tenerlo: es un privilegio GLOBAL y esta MariaDB la comparten otros proyectos de la
+# máquina—, así que al encender el registro binario la migración empezó a fallar con:
+#
+#   ERROR 1419 (HY000): You do not have the SUPER privilege and binary logging is enabled
+#
+# Reproducido a mano el 31/12/2026 creando un disparador cualquiera con el usuario `roca`. Y no
+# era un detalle: `30_auditoria.sql` es una de las catorce migraciones que le faltan al bar, así
+# que el despliegue habría parado ahí y se habría deshecho entero. Dar SUPER a la aplicación sería
+# muchísimo peor que esto.
+#
+# Por qué aquí es seguro, aunque el propio mensaje la llame «less safe»: esa advertencia va de
+# reproducir rutinas NO DETERMINISTAS cuando el registro guarda la SENTENCIA. Arriba se fija
+# `binlog_format = ROW`, que guarda las filas resultantes y no la sentencia, así que el disparador
+# ya se ejecutó aquí y lo que se reproduce es su efecto exacto. Y no hay réplica ninguna: este
+# registro existe solo para recuperar hasta el minuto anterior a un fallo.
+log_bin_trust_function_creators = 1
+
+# Escribir el registro al disco en cada confirmación. Cuesta rendimiento y aquí sobra de largo
+# (la base casi no escribe), y a cambio un corte de luz no se lleva las últimas transacciones.
+# La Pecera y esta máquina están en el MISMO suministro eléctrico, así que el corte de luz no es
+# una hipótesis remota: es el escenario que de verdad va a pasar algún día.
+sync_binlog = 1

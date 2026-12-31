@@ -530,19 +530,68 @@ es que el guion y la máquina no se conocen todavía.
 
 
 
-1. **`desplegar.sh` reinicia `kds-tpv.service` y `kds-tpv-http.service`, y en Raspa esas unidades de
-   usuario no están instaladas.** Lo que atiende allí es un `uvicorn` en `127.0.0.1:8092` levantado
-   por otra vía. O se instalan las unidades (`deploy/instalar.sh`) o hay que decirle al guion qué
-   reiniciar. Hasta entonces, el paso 5 de 5 falla con el servicio ya actualizado.
-   Y **aunque las unidades existieran, el paso 5 fallaría igual**: la comprobación de salud pide
-   `https://<ip>:8443/api/salud` y en Raspa **nadie escucha en el 8443**. O sea que ese paso tiene
-   dos cosas que arreglar, no una, y las dos son de la instalación y no del guion.
+1. ~~**`desplegar.sh` reinicia unidades de usuario que en Raspa no existen, y comprueba la salud en
+   un 8443 donde no escucha nadie.**~~ — **arreglado el 31/12/2026 por la tarde** (`4005897`). El
+   guion ya carga `entorno.sh` y **le pregunta a systemd** en qué ámbito está en vez de suponerlo:
+   si existe la unidad de usuario es «usuario» (uvicorn pone el TLS en `KDS_PUERTO_HTTPS`), y si no,
+   si existe la de sistema es «sistema» (uvicorn en claro en `KDS_PUERTO_API` con un servidor web
+   delante). Según eso elige unidades, `systemctl` y URL de salud, y si no hay ninguna aborta
+   diciendo que lo que falta es instalar el servicio.
+   **Y el 8443 en Raspa ya no es un pendiente, es una decisión** (RocaPV, 31/12/2026): allí el TLS
+   lo termina Apache con el certificado de Let's Encrypt de `servipass.pr1.es` y hay UNA sola
+   instancia. Montar las unidades de usuario habría pedido que el usuario de la aplicación pudiera
+   leer la clave privada de Let's Encrypt —hoy solo de root— y cifrar dos veces en una Raspberry.
+   Quien instale esto en una máquina sin servidor web delante sigue teniendo el otro camino.
 2. **La puerta de integración continua necesita `KDS_CI_REPO`** y o bien `gh` con sesión o bien
    `KDS_CI_TOKEN`. Sin eso contesta `desconocido` y el despliegue se niega, que es lo correcto —ante
    la duda no se despliega— pero significa que el primer intento se para ahí. Salida de emergencia
    documentada: `KDS_SIN_CI=1`, que lo dice por pantalla.
 3. **El flujo de integración continua no se ha ejecutado nunca.** Su primera ejecución hay que
    mirarla; lo más probable es que pida un ajuste en el paso de MariaDB.
+
+## Cómo queda Raspa el 31/12/2026 por la noche — LEER ANTES DE TOCARLA
+
+Esto no está en el repositorio porque es configuración de UNA máquina, y por eso se escribe aquí:
+mañana nadie lo reconstruye mirando el código. Lo único que sí entra es
+`deploy/raspa/60-kds-binlog.cnf`, para que el día que haya otra máquina no se adivine.
+
+- **El TPV sale por `servipass.pr1.es` y solo desde la red local.** Tres capas, y hay que tocar las
+  tres a conciencia para reabrir: el nombre apunta en OVH a **192.168.1.100** (patrón de esta casa
+  para «solo LAN», igual que `redpill` y `tobe`), el vhost lleva `Require ip 192.168.1.0/24`, y
+  `KDS_REDES` en la unidad vuelve a `127.0.0.0/8,192.168.1.0/24`. Del 22/09 al 31/12 estuvo abierto
+  a internet por `home.pr1.es`, que ya **no** lo sirve: ahí solo quedan el túnel del 443 y
+  `/videos`.
+- **Por la IP pelada no sale nada** (403). Antes ServiPass era el sitio POR DEFECTO de la máquina,
+  porque el DocumentRoot de `000-default.conf` es `/var/www/html`, que es el frontal del TPV.
+- **Dos trampas de ese cambio, por si alguien repite la faena:**
+  - El acceso se DENIEGA, no se mueve el DocumentRoot: **tres certificados de esa máquina renuevan
+    con webroot `/var/www/html`** y moverlo los habría dejado sin renovar dentro de dos meses **sin
+    dar un solo error el día del cambio**.
+  - `/api/` se deniega explícitamente en vez de borrar el bloque, porque `director-ocr.conf`
+    declara un `<Location /api/>` **fuera de todo vhost**: sin ese `Require all denied`, el `/api`
+    de la IP pelada y el de `home.pr1.es` habrían pasado a ser la API del OCR del Director. Habría
+    cerrado una puerta abriendo otra.
+- **Certificado de Let's Encrypt por DNS-01** (el nombre no es alcanzable desde internet, así que
+  HTTP-01 no sirve), con los ganchos de OVH que ya usaba `redpill.pr1.es`. **Renovación probada en
+  seco**: es lo que lo hace operativo y no un alta puntual.
+- **`log_bin` encendido**, que era una de las tres razones de que el bar no tuviera copias.
+  Configuración en `deploy/raspa/60-kds-binlog.cnf`, aplicada a mano en
+  `/etc/mysql/mariadb.conf.d/`. **Esa MariaDB la comparten otros proyectos de la máquina**, así que
+  las opciones van acotadas: siete días y 100 MB por fichero.
+- ⚠️ **Y la trampa que encender `log_bin` trae de regalo**, que conviene saber antes de encenderlo
+  en ninguna otra parte: con el registro binario activo, MariaDB **exige SUPER para crear
+  disparadores**, y `30_auditoria.sql` crea disparadores. El usuario de la aplicación no tiene SUPER
+  ni debe tenerlo (es un privilegio GLOBAL en un servidor compartido), así que al encenderlo las
+  migraciones empezaron a fallar con `ERROR 1419` y el despliegue se habría deshecho entero. Se
+  arregla con `log_bin_trust_function_creators = 1`, que aquí es seguro porque `binlog_format` es
+  **ROW** —se guarda la fila resultante, no la sentencia— y no hay réplica ninguna.
+- **El usuario de la aplicación no podía leer los registros binarios**, que es lo que necesita la
+  copia incremental. Concedidos `BINLOG MONITOR` y `RELOAD`, y una **ACL de lectura solo para él**
+  sobre `/var/log/mysql`, en vez de meterlo en el grupo `mysql`, que le habría dado de propina lo
+  que no necesita.
+- **El venv de producción es hermético** (`include-system-site-packages = false`) y `actualizar.sh`
+  corre la suite dentro de él. Las dependencias de prueba se instalaron a mano el 31/12 para
+  desbloquear el despliegue (`lxml`), y el guion ya se ha arreglado para instalarlas él.
 
 ## Pruebas flojas detectadas y no tocadas (31/12/2026)
 
