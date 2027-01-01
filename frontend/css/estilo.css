@@ -50,7 +50,12 @@
      Medido a mano antes de escribirlo, sobre --panel salvo donde se diga:
        blanco sobre cobalto 5,24:1 · blanco sobre almagre 5,69:1 · tinta sobre verde 5,95:1
        tinta sobre ocre 7,98:1 · --texto 14,3:1 · --tenue 7,53:1 · --apagado 4,86:1 (el más justo) */
-  --acento: #2f6fae; --acento-texto: #ffffff; --acento-suave: #2f6fae2b;
+  /* `--acento-tinta` existe por lo mismo que `--ok-tinta` y las demás: el cobalto vale de FONDO
+     con texto blanco (5,24:1), pero como TEXTO sobre panel oscuro se queda en 3,10:1 y no llega.
+     El ámbar de antes era tan claro que nunca necesitó su tinta, y al cambiarlo se colaron 35
+     textos por debajo de AA —enlaces, el rótulo del interruptor, el PIN— que `qa_gui.py` cazó.
+     Regla: de fondo, `--acento`; de texto sobre oscuro, `--acento-tinta`. */
+  --acento: #2f6fae; --acento-texto: #ffffff; --acento-suave: #2f6fae2b; --acento-tinta: #9cc7ff;
   --ok: #3fae63; --ok-texto: #04240f; --ok-suave: #3fae6324; --ok-tinta: #86e0a4;
   --mal: #b2402f; --mal-texto: #ffffff; --mal-suave: #b2402f30; --mal-tinta: #ff9e8c;
   --aviso: #d9a42a; --aviso-texto: #241a00; --aviso-suave: #d9a42a26; --aviso-tinta: #f5cf72;
@@ -89,7 +94,7 @@ body {
 h1, h2, h3, h4 { margin: 0; line-height: 1.2; font-family: var(--titular); font-weight: 600; letter-spacing: 0; }
 h2 { font-size: 1.3rem; } h3 { font-size: 1.08rem; } h4 { font-size: .97rem; }
 p { margin: .5rem 0; }
-a { color: var(--acento); }
+a { color: var(--acento-tinta); }   /* de texto, la tinta: el cobalto a pelo da 3,10:1 */
 a:has(> button) { text-decoration: none; }
 code { font: .9em var(--mono); background: var(--panel2); padding: .1em .35em; border-radius: 4px; }
 .tenue { color: var(--tenue); }
@@ -147,7 +152,7 @@ header.barra {
      escribir --barra-alto, sigue midiendo bien. Un ::after absoluto no se mide y se habría
      comido 6 px del primer botón en la tableta de 1024×600. */
   border-bottom: 6px solid transparent;
-  border-image: var(--cenefa) 1 / 6px / 0 stretch;
+  border-image: var(--cenefa) 1 / 0 0 6px / 0 stretch;
 }
 /* La banda dice el estado de la pantalla antes que ninguna letra: desde la otra punta de la
    cocina se distingue el color mucho antes que el texto.
@@ -157,7 +162,7 @@ header.barra {
    `header.barra.mal` que no pone nadie, o sea que no se habría encendido jamás.
    Que la pantalla esté ENVEJECIDA es lo más importante que puede pasarle a un KDS: lo que se ve
    sigue ahí, parece bueno y ya no lo es. Por eso se lo lleva toda la banda y no un punto de 12 px. */
-header.barra:has(.conexion.ko) { border-image: var(--cenefa-mal) 1 / 6px / 0 stretch; }
+header.barra:has(.conexion.ko) { border-image: var(--cenefa-mal) 1 / 0 0 6px / 0 stretch; }
 header.barra h1 { font-size: 1.22rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
 /* Un azulejo de cuatro piezas en vez del punto de color: mismo trabajo (marcar dónde empieza el
    nombre de la casa) con el motivo del sitio, y sin una sola imagen. */
@@ -202,7 +207,7 @@ header.barra [data-menu] button, header.barra a:first-child button { padding-inl
 .informe > h2, .sala > h2 {
   margin: 1.75rem 0 .7rem; font-size: 1.15rem; letter-spacing: 0; color: var(--texto);
   padding-bottom: .5rem; border-bottom: 4px solid transparent;
-  border-image: var(--cenefa) 1 / 4px / 0 stretch;
+  border-image: var(--cenefa) 1 / 0 0 4px / 0 stretch;
 }
 .informe > h2:first-child { margin-top: .5rem; }
 .caja { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--r); padding: 1rem; }
@@ -242,7 +247,7 @@ td input { min-height: 40px; }
 .estado.preparando { background: var(--aviso-suave); color: var(--aviso-tinta); }
 .estado.lista      { background: var(--ok-suave); color: var(--ok-tinta); }
 .estado.servida    { color: var(--tenue); }
-.estado.anulada    { text-decoration: line-through; color: var(--apagado); }
+.estado.anulada    { text-decoration: line-through; color: var(--tenue); }
 /* Registro de entradas del personal (usuarios.html → Intentos de entrada) */
 .estado.origen-local    { background: var(--ok-suave); color: var(--ok-tinta); }
 .estado.origen-internet { background: var(--mal-suave); color: var(--mal-tinta); }
@@ -274,7 +279,7 @@ dialog input:not([type="checkbox"]):not([type="number"]):not([type="color"]) { f
 /* ── 5 · Menú principal ──────────────────────────────────────────────────────────────── */
 .menu { max-width: 1140px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 .menu section { margin-bottom: 2rem; }
-.menu h2 { font-size: 1.1rem; letter-spacing: 0; color: var(--texto); margin-bottom: .7rem; padding-bottom: .45rem; border-bottom: 4px solid transparent; border-image: var(--cenefa) 1 / 4px / 0 stretch; }
+.menu h2 { font-size: 1.1rem; letter-spacing: 0; color: var(--texto); margin-bottom: .7rem; padding-bottom: .45rem; border-bottom: 4px solid transparent; border-image: var(--cenefa) 1 / 0 0 4px / 0 stretch; }
 .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; }
 .app {
   display: grid; grid-template-columns: 48px 1fr; grid-template-rows: auto auto; column-gap: .8rem; align-items: center;
@@ -291,7 +296,7 @@ dialog input:not([type="checkbox"]):not([type="number"]):not([type="color"]) { f
 /* ── 6 · Panel de PIN ────────────────────────────────────────────────────────────────── */
 .visor .pin { width: min(360px, 100%); background: var(--panel); border: 1px solid var(--borde-fuerte); border-radius: 16px; padding: 1.4rem; text-align: center; box-shadow: var(--sombra); }
 .pin h2 { font-size: 1.2rem; }
-.pin .pantalla { font-size: 2.2rem; letter-spacing: .5em; text-indent: .5em; background: var(--fondo); border: 1px solid var(--borde); border-radius: var(--r-sm); padding: .5rem; margin: 1rem 0; min-height: 3.6rem; color: var(--acento); font-variant-numeric: tabular-nums; }
+.pin .pantalla { font-size: 2.2rem; letter-spacing: .5em; text-indent: .5em; background: var(--fondo); border: 1px solid var(--borde); border-radius: var(--r-sm); padding: .5rem; margin: 1rem 0; min-height: 3.6rem; color: var(--acento-tinta); font-variant-numeric: tabular-nums; }
 .pin .pantalla.mal { color: var(--mal-tinta); border-color: var(--mal); animation: tiembla .3s 2; }
 @keyframes tiembla { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .pin .aviso-rol { color: var(--aviso-tinta); font-size: .92rem; }
@@ -320,7 +325,7 @@ dialog input:not([type="checkbox"]):not([type="number"]):not([type="color"]) { f
 .mesa.srv-tomando_nota    { border-color: var(--info); }   .mesa.srv-tomando_nota .srv { color: var(--info-tinta); }
 .mesa.srv-en_cocina       { border-color: var(--aviso); }  .mesa.srv-en_cocina .srv  { color: var(--aviso-tinta); }
 .mesa.srv-pase            { border-color: var(--ok); }     .mesa.srv-pase .srv       { color: var(--ok-tinta); }
-.mesa.srv-esperando_cuenta{ border-color: var(--acento); } .mesa.srv-esperando_cuenta .srv { color: var(--acento); }
+.mesa.srv-esperando_cuenta{ border-color: var(--acento); } .mesa.srv-esperando_cuenta .srv { color: var(--acento-tinta); }
 .mesa.sin-red, .linea.sin-red { background-image: repeating-linear-gradient(45deg, #ffffff0f 0 8px, transparent 8px 16px); }
 
 .cats { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
@@ -546,7 +551,7 @@ body.cliente[data-tema="claro"] {
      y la del camarero son del mismo sitio. Papel crudo con azul de loza es exactamente una carta
      de casa de comidas. De paso gana margen de contraste: el azul sobre papel da 6,9:1 y el
      terracota daba 4,9:1. Los dos pasan el 4,5 de AA; el azul lo pasa con sitio de sobra. */
-  --acento: #1d5c99; --acento-texto: #ffffff; --acento-suave: #1d5c991f;
+  --acento: #1d5c99; --acento-texto: #ffffff; --acento-suave: #1d5c991f; --acento-tinta: #174d97;
   --ok: #1f8f47; --ok-texto: #ffffff; --ok-suave: #1f8f4720; --ok-tinta: #146a34;
   --mal: #9c3323; --mal-texto: #ffffff; --mal-suave: #9c33231a; --mal-tinta: #7d2619;
   --aviso: #b57d00; --aviso-texto: #ffffff; --aviso-suave: #b57d001f; --aviso-tinta: #7a5400;
@@ -644,7 +649,7 @@ body.cliente[data-tema="claro"] {
    serif, color de texto y cenefa debajo. Los rótulos de sección se parecen entre sí o no son un
    sistema. Las versalitas que quedan en el fichero son otra cosa —etiquetas de dato densas: `th`,
    las pastillas de estado, la sección de cada plato— y ahí sí son convención y no adorno. */
-.destacados h2 { font-size: 1.05rem; letter-spacing: 0; color: var(--texto); margin-bottom: .6rem; padding-bottom: .4rem; border-bottom: 4px solid transparent; border-image: var(--cenefa) 1 / 4px / 0 stretch; }
+.destacados h2 { font-size: 1.05rem; letter-spacing: 0; color: var(--texto); margin-bottom: .6rem; padding-bottom: .4rem; border-bottom: 4px solid transparent; border-image: var(--cenefa) 1 / 0 0 4px / 0 stretch; }
 .pila { position: relative; height: 190px; perspective: 900px; touch-action: pan-y; }
 /* La tarjeta es un escaparate: la imagen grande y el nombre debajo, y nada más. El precio, los
    alérgenos y el botón de pedir viven en la ficha que se abre al pulsarla —antes iban todos
@@ -762,7 +767,7 @@ body.cliente[data-tema="claro"] {
   /* Cobalto también de día, pero MÁS OSCURO que el de noche (#1d5c99 frente a #2f6fae): sobre
      blanco hace falta bajar la luminancia para aguantar el 4,5:1 con texto blanco encima
      (6,87:1 medido). El mismo azul de noche sobre blanco se queda en 3,4:1 y no pasa. */
-  --acento: #1d5c99; --acento-texto: #ffffff; --acento-suave: #1d5c991f;
+  --acento: #1d5c99; --acento-texto: #ffffff; --acento-suave: #1d5c991f; --acento-tinta: #0f3f78;
   --ok: #10773c; --ok-texto: #ffffff; --ok-suave: #10773c1a; --ok-tinta: #0b5a2c;
   --mal: #9c3323; --mal-texto: #ffffff; --mal-suave: #9c332314; --mal-tinta: #7d2619;
   --aviso: #8a6100; --aviso-texto: #ffffff; --aviso-suave: #8a610014; --aviso-tinta: #6b4b00;
@@ -822,7 +827,7 @@ body.cliente[data-tema="claro"] {
   border: 0; padding: 0; min-height: var(--toque); cursor: pointer; color: inherit;
 }
 .faccion .lado { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--apagado); transition: color .3s; }
-.faccion[aria-pressed="false"] .lado.noche, .faccion[aria-pressed="true"] .lado.dia { color: var(--acento); font-weight: 700; }
+.faccion[aria-pressed="false"] .lado.noche, .faccion[aria-pressed="true"] .lado.dia { color: var(--acento-tinta); font-weight: 700; }
 .faccion .carril {
   position: relative; width: 62px; height: 30px; border-radius: 999px; flex: none;
   background: var(--panel2); border: 1px solid var(--borde-fuerte); transition: background .3s;
@@ -868,7 +873,7 @@ button:hover > .parrilla i:nth-child(3) { width: 14px; }
 }
 .burbuja[data-pico="arriba"]::after { top: -9px; left: 26px; transform: rotate(135deg); }
 .burbuja[data-pico="abajo"]::after { bottom: -9px; left: 26px; }
-.burbuja h4 { font-size: 15px; margin-bottom: 4px; color: var(--acento); }
+.burbuja h4 { font-size: 15px; margin-bottom: 4px; color: var(--acento-tinta); }
 .burbuja p { font-size: 15px; line-height: 1.4; color: var(--texto); margin: 0 0 10px; }
 .burbuja .pasos { font-size: 12px; color: var(--apagado); }
 .burbuja .fila { display: flex; gap: 8px; align-items: center; margin: 0; }
@@ -1115,7 +1120,7 @@ body.pantalla-mesa { display: grid; place-items: center; min-height: 100vh; text
   margin: .6rem 0; line-height: 0; }
 .qr-mesa .qr svg { width: min(52vw, 52vh); height: auto; }
 .qr-mesa .codigo { font-size: clamp(1rem, 3.5vw, 1.8rem); letter-spacing: .28em;
-  font-variant-numeric: tabular-nums; color: var(--acento); margin: .2rem 0; }
+  font-variant-numeric: tabular-nums; color: var(--acento-tinta); margin: .2rem 0; }
 .qr-mesa .pie { color: var(--tenue); margin: .2rem 0; }
 .qr-mesa.union .qr { background: #dff5e6; }
 .qr-mesa.union h1 { color: var(--ok); }
@@ -1170,7 +1175,7 @@ body.pantalla-mesa { display: grid; place-items: center; min-height: 100vh; text
 .comanda-pase li { display: flex; align-items: center; gap: .5rem; padding: .1rem 0; }
 .comanda-pase li button { padding: .2em .6em; }
 .comanda-pase .nota { color: var(--aviso); font-size: .9rem; }
-.comanda-pase.tarde header b { color: var(--mal); }
+.comanda-pase.tarde header b { color: var(--mal-tinta); }   /* como texto, la tinta: el almagre da 2,84:1 */
 
 /* ── El grupo de la mesa ──
    La rejilla tiene el tamaño de la mesa; el número de columnas lo pone el JavaScript. */
