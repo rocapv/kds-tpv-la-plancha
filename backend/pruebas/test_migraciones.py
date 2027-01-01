@@ -1,8 +1,14 @@
 """Migraciones con versión en la base (41_esquema_version.sql, mejora 19).
 
 Se prueba lo que el encargo pide y en los dos escenarios que importan: **una base vacía** y **una
-base ya migrada**, que es el caso de verdad —el local está en la 27 y el repositorio en la 41, así
-que al actualizar se aplican catorce de golpe—.
+base ya migrada**, que era el caso de verdad: el local estaba en la 27 con la cuenta en la tabla
+VIEJA, y al actualizar se aplicaban catorce de golpe.
+
+Ese salto YA SE DIO: el 01/01/2027 se remató el despliegue del bar y su base pasó a tener las 40
+apuntadas en `esquema_version`. El escenario se queda aquí de todas formas, y no por nostalgia: es
+el único sitio donde se comprueba que una base con la tabla vieja se importa, se sella y no se
+reaplica. Lo que cambia con el tiempo es cuántos ficheros tiene el salto —al añadirse la 42 son
+quince—, no lo que la prueba vigila.
 
 Cada prueba trabaja sobre su propia base desechable, creada y destruida aquí. No se toca
 `kds_tpv_test`: el montaje de la suite la levanta aplicando TODOS los ficheros, que es justo el
@@ -100,8 +106,12 @@ def test_no_repite_lo_que_ya_esta_puesto(base):
 
 # ─────────────── Sobre una base ya migrada: el caso de verdad ───────────────
 def test_sobre_una_base_ya_migrada_aplica_solo_el_salto(base):
-    """El caso del local: está en la 27 y el repositorio en la 41, así que al actualizar se aplican
-    catorce de golpe. Esto reproduce ese salto exacto.
+    """El salto que dio el local: estaba en la 27, con la cuenta en la tabla vieja, y el
+    repositorio por delante. Esto lo reproduce exacto.
+
+    El bar ya está al día desde el 01/01/2027 (40 apuntadas en `esquema_version`), así que esto
+    vigila el mecanismo, no una situación pendiente: que lo de la tabla vieja se importe y se
+    selle, que no se reaplique nada de lo que ya estaba, y que el salto entre exactamente.
     """
     m = _migraciones()
     # Se monta una base «como la del bar»: todo hasta la 27 aplicado, y apuntado en la tabla VIEJA,
@@ -121,11 +131,15 @@ def test_sobre_una_base_ya_migrada_aplica_solo_el_salto(base):
     d = m.aplicar(RAIZ, base)
     assert d["fallo"] is None, d["fallo"]
     assert not d["pendientes"]
-    # **Catorce exactas, no «trece o más».** Con un suelo, una migración puede desaparecer del
-    # repositorio sin que esta prueba se entere, que es justo lo que viene a vigilar: el salto del
-    # bar es de la 27 a la 41 y son catorce ficheros. Si mañana se añade la 42, esto se pone en 15
-    # a mano y de paso alguien mira si el salto sigue siendo el que dice la cabecera del módulo.
-    assert len(d["aplicadas"]) == 14, f"el salto es de catorce: {d['aplicadas']}"
+    # **Quince exactas, no «catorce o más».** Con un suelo, una migración puede desaparecer del
+    # repositorio sin que esta prueba se entere, que es justo lo que viene a vigilar.
+    #
+    # Eran catorce (de la 27 a la 41) y ahora son quince porque el 01/01/2027 entró la 42, que
+    # quita el decorado espacial. El número se sube A MANO, como pedía la nota anterior, y con él
+    # se ha mirado la cabecera del módulo: el salto del bar ya se dio, así que lo que queda aquí es
+    # el mecanismo. Este número se vuelve a subir con cada migración nueva, y eso es lo que se
+    # quiere: obliga a pasar por aquí y mirar qué se está añadiendo.
+    assert len(d["aplicadas"]) == 15, f"el salto es de quince: {d['aplicadas']}"
     assert all(int(n[:2]) > 27 for n in d["aplicadas"]), \
         f"no se puede reaplicar nada de lo que ya estaba: {d['aplicadas']}"
 

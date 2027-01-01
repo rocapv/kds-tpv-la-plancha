@@ -640,7 +640,11 @@ body.cliente[data-tema="claro"] {
 .tema.dia .astro { transform: translateX(28px); background: #ffd34d; box-shadow: 0 0 10px #ffd34daa; }
 /* Destacados: pila de tarjetas */
 .destacados { padding: .9rem 1rem .2rem; max-width: 720px; margin: 0 auto; }
-.destacados h2 { font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; color: var(--tenue); margin-bottom: .6rem; }
+/* Mismo tratamiento que los demás rótulos de sección (`.informe > h2`, `.menu h2`, `.zona h3`):
+   serif, color de texto y cenefa debajo. Los rótulos de sección se parecen entre sí o no son un
+   sistema. Las versalitas que quedan en el fichero son otra cosa —etiquetas de dato densas: `th`,
+   las pastillas de estado, la sección de cada plato— y ahí sí son convención y no adorno. */
+.destacados h2 { font-size: 1.05rem; letter-spacing: 0; color: var(--texto); margin-bottom: .6rem; padding-bottom: .4rem; border-bottom: 4px solid transparent; border-image: var(--cenefa) 1 / 4px / 0 stretch; }
 .pila { position: relative; height: 190px; perspective: 900px; touch-action: pan-y; }
 /* La tarjeta es un escaparate: la imagen grande y el nombre debajo, y nada más. El precio, los
    alérgenos y el botón de pedir viven en la ficha que se abre al pulsarla —antes iban todos
