@@ -4,9 +4,17 @@
 #@ revisarla antes de copiarla a /etc/systemd/system/ a mano. No se instala sola.
 #
 # Por qué hay una variante de sistema y no vale la de usuario: en Raspa no hay unidades de
-# usuario —`systemctl --user list-unit-files 'kds*'` devuelve cero— y el usuario `roca` no tiene
-# `linger`, así que un temporizador de usuario solo correría mientras hubiera sesión abierta. Una
-# copia de seguridad que depende de que alguien haya entrado por SSH no es una copia de seguridad.
+# usuario —`systemctl --user list-unit-files 'kds*'` devuelve cero— y el usuario del bar no tiene
+# `linger` (quien quiera comprobarlo en el suyo: `loginctl show-user @USUARIO@ -p Linger`), así que
+# un temporizador de usuario solo correría mientras hubiera sesión abierta. Una copia de seguridad
+# que depende de que alguien haya entrado por SSH no es una copia de seguridad.
+#
+# Y el nombre del usuario aquí va por la marca, nunca escrito a mano: este comentario lo tenía a
+# mano y `test_instalacion_con_otro_usuario_y_otro_prefijo` lo cazó. Una plantilla que nombra al
+# usuario de otra máquina le miente a quien la instale en la suya. Esa prueba mira DOS cosas —que no
+# quede ninguna marca sin sustituir y que no quede el usuario de antes— y mira el fichero entero,
+# comentarios incluidos: por eso aquí tampoco se puede escribir ese nombre ni para contar esto.
+# El 31/12 se arregló solo lo primero y se dio la prueba por buena sin volver a correrla.
 Description=@NOMBRE@: copia de seguridad completa
 
 [Service]
