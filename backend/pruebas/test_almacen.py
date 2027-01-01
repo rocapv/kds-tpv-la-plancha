@@ -38,7 +38,7 @@ def stock(cliente, encargado, aid=ARTICULO):
 def test_una_entrada_de_proveedor_suma(cliente, encargado):
     antes = stock(cliente, encargado)
     r = cliente.post("/api/almacen/entrada", headers=encargado,
-                     json={"proveedor": "Hidrocultivos Vesta", "documento": "ALB-001",
+                     json={"proveedor": "Cárnicas del Mercat", "documento": "ALB-001",
                            "lineas": [{"inventario_id": ARTICULO, "cantidad": 10}]})
     assert r.status_code == 201
     assert stock(cliente, encargado) == antes + 10

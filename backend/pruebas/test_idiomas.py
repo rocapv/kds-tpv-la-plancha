@@ -413,7 +413,7 @@ def test_el_catalogo_cubre_todo_el_texto_visible_de_las_tres_pantallas(pantalla)
     # Lo que se queda en castellano a propósito, con su porqué. La lista es corta y tiene que
     # seguir siéndolo: cada línea de aquí es una cadena que el cliente verá en castellano.
     NO_SE_TRADUCEN = {
-        "Cantina Vesta-9",          # el nombre del local, que no se traduce en ningún idioma
+        "La Plancha",               # el nombre del local, que no se traduce en ningún idioma
     }
     visible = _texto_visible(pantalla)
     # SUELO. `assert not faltan` aprueba con el conjunto vacío: si mañana el extractor deja de casar
@@ -442,7 +442,7 @@ def test_el_catalogo_cubre_tambien_lo_que_pinta_el_javascript(pantalla):
     de textos enteros no puede casarlas, y para esas la solución es `traducirTexto()` en el código.
     """
     NO_SE_TRADUCEN = {
-        "Cantina Vesta-9",      # el nombre del local
+        "La Plancha",           # el nombre del local
     }
     visible = _texto_visible_js(pantalla)
     assert len(visible) >= _SUELO_JS[pantalla], (

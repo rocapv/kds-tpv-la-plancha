@@ -299,7 +299,7 @@ function ponerVolverAlMenu(barra) {
   enlace.dataset.menu = '1';
   // Icono de tres barras desiguales, del pen «Star Wars Menu Icon» de Naito, rehecho en CSS.
   enlace.innerHTML = '<button title="Volver al menú principal sin cerrar la sesión">'
-                   + '<span class="sables"><i></i><i></i><i></i></span> Menú</button>';
+                   + '<span class="parrilla"><i></i><i></i><i></i></span> Menú</button>';
   barra.prepend(enlace);
 }
 

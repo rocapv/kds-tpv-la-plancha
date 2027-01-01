@@ -17,7 +17,7 @@
 // v11: la casilla «Quiero factura» y el texto de cuándo NO se puede emitir. Cambian `estilo.css`
 // y `cliente.js`, que están los dos en la copia: sin subir la versión, el móvil que ya entró
 // seguiría viendo el cuadrado blanco y el «llama al restaurante» que no tocaba.
-const VERSION = 'kds-tpv-v11';
+const VERSION = 'kds-tpv-v12';   // v12: rediseño «azulejo» y fin del decorado espacial (01/01/2027)
 const CONCHA = [
   '/tpv.html',
   '/css/estilo.css',

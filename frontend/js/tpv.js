@@ -106,7 +106,7 @@ async function verMesas() {
     // y el camarero se queda mirando la pantalla sin saber que es su puesto.
     $('#v-mesas').innerHTML = `<div class="vacio"><p>${esc(e.message)}</p>
       <p class="tenue">Las mesas son del personal de sala. Si tu puesto está en cocina o fuera de
-      servicio, el encargado tiene que moverte en <b>Usuarios → Mapa de la cantina</b>.</p></div>`;
+      servicio, el encargado tiene que moverte en <b>Usuarios → Mapa del local</b>.</p></div>`;
     return;
   }
   const zonas = {};
@@ -448,7 +448,7 @@ function elegirMetodo(m) {
 // una. Pintar aquí algo con pinta de tarjeta real haría creer que el sistema tiene los datos
 // del cliente, y no los tiene ni debe tenerlos.
 const TITULARES = ['A. NAVARRO', 'J. SEGURA', 'M. ITURBE', 'L. CAMPOS', 'R. VILLENA', 'T. ARANDA'];
-const MARCAS = ['VESTA PAY', 'ORBITAL', 'CINTURÓN'];
+const MARCAS = ['DEMO PAY', 'TARJETA DEMO', 'SIMULADA'];
 const alAzar = a => a[Math.floor(Math.random() * a.length)];
 
 function datosInventados() {

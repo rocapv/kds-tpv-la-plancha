@@ -3,19 +3,21 @@ const euro = c => (c / 100).toLocaleString('es-ES', { style: 'currency', currenc
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
-// ── El sable: avisa de que la pantalla está esperando al servidor ──────────────────────
-// Efecto tomado de «Only CSS: Codevember #5 Lightsaber» de YusukeNakaya (CodePen), rehecho con
-// código propio. Se enciende SOLO si la espera pasa de un cuarto de segundo: encenderlo en cada
-// clic sería ruido, y lo que tiene que decir es «esto está tardando, no te has quedado colgado».
-let enVuelo = 0, temporizadorSable = null;
+// ── La plancha: avisa de que la pantalla está esperando al servidor ────────────────────
+// Se enciende SOLO si la espera pasa de un cuarto de segundo: encenderlo en cada clic sería
+// ruido, y lo que tiene que decir es «esto está tardando, no te has quedado colgado».
+// El dibujo es una plancha calentándose: la barra se pone al rojo de un extremo al otro. Antes
+// era un sable de luz, del decorado espacial, copiado de un efecto ajeno de CodePen; ahora es
+// código propio entero y del oficio de la casa.
+let enVuelo = 0, temporizadorPlancha = null;
 
-function sable() {
-  let s = document.querySelector('#sable-cargando');
+function plancha() {
+  let s = document.querySelector('#plancha-cargando');
   if (!s) {
     s = document.createElement('div');
-    s.id = 'sable-cargando';
+    s.id = 'plancha-cargando';
     s.setAttribute('aria-hidden', 'true');       // es decorativo: lo que importa va en aria-busy
-    s.innerHTML = '<span class="empunadura"></span><span class="hoja"></span><span class="rotulo">consultando…</span>';
+    s.innerHTML = '<span class="placa"></span><span class="brasa"></span><span class="rotulo">consultando…</span>';
     document.body.appendChild(s);
   }
   return s;
@@ -25,10 +27,10 @@ function esperando(cuantas) {
   enVuelo = Math.max(0, enVuelo + cuantas);
   document.body.setAttribute('aria-busy', enVuelo > 0 ? 'true' : 'false');
   if (enVuelo > 0) {
-    if (!temporizadorSable) temporizadorSable = setTimeout(() => sable().classList.add('encendido'), 250);
+    if (!temporizadorPlancha) temporizadorPlancha = setTimeout(() => plancha().classList.add('encendido'), 250);
   } else {
-    clearTimeout(temporizadorSable); temporizadorSable = null;
-    sable().classList.remove('encendido');
+    clearTimeout(temporizadorPlancha); temporizadorPlancha = null;
+    plancha().classList.remove('encendido');
   }
 }
 
@@ -150,9 +152,12 @@ function minutosDesde(fecha, ahora = new Date()) {
   return Math.floor((ahora - new Date(fecha)) / 60000);
 }
 
-// Rótulos del decorado: en la base de datos las zonas siguen siendo sala, terraza y
-// barra; aquí se les pone el nombre que usa la tripulación de la estación.
-const ZONAS = { sala: 'Comedor presurizado', terraza: 'Mirador de la fractura', barra: 'Atraque' };
+// Rótulos de zona: en la base de datos el ENUM sigue siendo sala, terraza y barra, y aquí se
+// les pone la mayúscula. El mapa se queda aunque ahora los nombres coincidan casi con la clave:
+// es el único sitio donde cambiarlos, y el día que «sala» tenga que decir «Comedor de arriba»
+// no hay que ir buscándolo por las pantallas. Antes decían «Comedor presurizado», «Mirador de la
+// fractura» y «Atraque», que era el decorado; el camarero dice comedor, terraza y barra.
+const ZONAS = { sala: 'Comedor', terraza: 'Terraza', barra: 'Barra' };
 const zonaNombre = z => ZONAS[z] || z;
 
 // ── El alto real de la barra de arriba ─────────────────────────────────────────────────

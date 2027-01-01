@@ -62,7 +62,7 @@ ROLES = ("camarero", "cocina", "encargado")
 
 
 
-# Para el botón de «invéntame un nombre». Cantina de una estación minera: mezcla de todo.
+# Para el botón de «invéntame un nombre». La plantilla de un local de barrio: mezcla de todo.
 NOMBRES_PILA = ["Ada", "Iker", "Nerea", "Hugo", "Yuki", "Omar", "Lucía", "Bram", "Noa", "Teo",
                 "Amaia", "Rashid", "Sonia", "Dmitri", "Carme", "Iván", "Leire", "Nico"]
 
@@ -503,7 +503,7 @@ def _tono(semilla: int, base: int) -> str:
 @router.get("/api/productos/{prid}/foto.svg")
 def foto_producto(prid: int):
     """Foto generada: si nadie ha subido una, el sistema dibuja el plato. Es comida de una
-    cantina minera, así que un cuenco con formas raras es más honrado que una foto de stock."""
+    casa de comidas, así que un cuenco con formas raras es más honrado que una foto de stock."""
     pr = q1("SELECT id, nombre FROM productos WHERE id=%s", (prid,))
     if not pr:
         raise HTTPException(404, "Producto no encontrado")

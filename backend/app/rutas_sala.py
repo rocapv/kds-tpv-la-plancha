@@ -125,7 +125,7 @@ async def generar_plano(u: dict = Depends(exige("encargado"))):
     """Dibuja un local entero de partida y reparte dentro las mesas que ya existen.
 
     Es el plano de un local de verdad leído desde arriba: fachada con su puerta, comedor a la
-    izquierda, mirador acristalado abajo, atraque (barra) en el centro, cocina al fondo a la
+    izquierda, terraza abajo, zona de barra en el centro, cocina al fondo a la
     derecha con sus equipos, y el paso entre sala y cocina. A partir de aquí se arrastra.
     """
     q("DELETE FROM plano_elementos")
@@ -141,22 +141,22 @@ async def generar_plano(u: dict = Depends(exige("encargado"))):
         ("puerta", "Paso a cocina", None, None, 620, 494, 14, 120, "rect", "↔", "#f1c40f", 1),
         ("puerta", "Entrada", None, None, 120, 976, 120, 14, "rect", "⇕", "#f1c40f", 1),
         # zonas
-        ("zona", "Comedor presurizado", None, "comedor", 24, 24, 380, 470, "rect", "", "#2471a3", 0),
-        ("zona", "Mirador de la fractura", None, "mirador", 24, 510, 380, 460, "rect", "", "#1f618d", 0),
-        ("zona", "Atraque", None, "atraque", 420, 24, 190, 946, "rect", "", "#5499c7", 0),
+        ("zona", "Comedor", None, "comedor", 24, 24, 380, 470, "rect", "", "#2471a3", 0),
+        ("zona", "Terraza", None, "mirador", 24, 510, 380, 460, "rect", "", "#1f618d", 0),
+        ("zona", "Zona de barra", None, "atraque", 420, 24, 190, 946, "rect", "", "#5499c7", 0),
         ("zona", "Cocina", None, None, 640, 24, 336, 700, "rect", "", "#7d6608", 0),
         ("zona", "Oficina", None, "oficina", 640, 740, 160, 230, "rect", "", "#566573", 0),
         ("zona", "Recogida", None, "recogida", 812, 740, 164, 230, "rect", "", "#b9770e", 0),
         # mobiliario fijo
-        ("barra", "Barra", None, "caja", 440, 60, 150, 300, "rect", "▤", "#117864", 2),
+        ("barra", "Mostrador", None, "caja", 440, 60, 150, 300, "rect", "▤", "#117864", 2),
         # equipos de cocina, cada uno atado a su sección
-        ("equipo", "Placa térmica", None, "plancha", 660, 60, 140, 110, "rect", "🍔", "#c0392b", 2),
-        ("equipo", "Fritura", None, "freidora", 820, 60, 140, 110, "rect", "🍟", "#d68910", 2),
-        ("equipo", "Cámara fría", None, "frios", 660, 200, 140, 110, "rect", "🥗", "#8e44ad", 2),
-        ("equipo", "Barra de oxígeno", None, "barra", 820, 200, 140, 110, "rect", "🥤", "#229954", 2),
+        ("equipo", "Plancha", None, "plancha", 660, 60, 140, 110, "rect", "🍔", "#c0392b", 2),
+        ("equipo", "Freidora", None, "freidora", 820, 60, 140, 110, "rect", "🍟", "#d68910", 2),
+        ("equipo", "Fríos", None, "frios", 660, 200, 140, 110, "rect", "🥗", "#8e44ad", 2),
+        ("equipo", "Barra", None, "barra", 820, 200, 140, 110, "rect", "🥤", "#229954", 2),
         ("equipo", "Pase", None, "pase", 660, 340, 300, 90, "rect", "🔔", "#7d6608", 2),
         ("equipo", "Lavado", None, None, 660, 450, 140, 100, "rect", "🚿", "#34495e", 2),
-        ("equipo", "Cámara de despensa", None, None, 820, 450, 140, 100, "rect", "📦", "#34495e", 2),
+        ("equipo", "Despensa", None, None, 820, 450, 140, 100, "rect", "📦", "#34495e", 2),
     ]
     with conn() as c, c.cursor() as cur:
         cur.executemany("""INSERT INTO plano_elementos
@@ -288,7 +288,7 @@ def marcar_aviso(aid: int, u: dict = Depends(usuario)):
 
 @router.put("/api/puestos/{clave}")
 async def editar_puesto(clave: str, d: CajaPuesto, u: dict = Depends(exige("encargado"))):
-    """Mueve, estira o renombra la caja de un puesto en el mapa de la cantina.
+    """Mueve, estira o renombra la caja de un puesto en el mapa del local.
 
     El mapa no es un dibujo bonito: dice qué puede hacer cada persona según dónde esté su
     ficha. Por eso se puede reordenar cuando cambia la sala, y por eso lo guarda el servidor.

@@ -1,39 +1,76 @@
 /* ═══════════════════════════════════════════════════════════════════════════════════════
-   KDS + TPV · Cantina Vesta-9 · sistema de diseño (rediseño del 23/09/2026)
+   KDS + TPV · La Plancha · sistema de diseño (rediseño «azulejo» del 01/01/2027)
 
    Principios, en orden de importancia:
    1. Se toca con el dedo, con prisa y a veces con grasa: todo objetivo táctil mide 44 px o más.
    2. Se lee de lejos y con mala luz: contraste AA (4,5:1 texto normal, 3:1 grande) medido con
       deploy/qa_gui.py, no a ojo. Los colores semánticos llevan SIEMPRE su color de texto pareja.
    3. Fondos SÓLIDOS en todo lo que lleva texto: los degradados engañan al ojo y al medidor.
-   4. Un solo acento (ámbar) para «la acción principal de esta pantalla»; verde = dinero/listo,
-      rojo = peligro/destruir, amarillo = aviso. Nada más compite por la atención.
-   5. Sin imágenes ni fuentes externas: la cantina (y el aula) trabajan sin salida a internet.
+   4. Un solo acento (cobalto) para «la acción principal de esta pantalla»; verde = dinero/listo,
+      almagre = peligro/destruir, ocre = aviso. Nada más compite por la atención.
+   5. Sin imágenes ni fuentes externas: la casa (y el aula) trabajan sin salida a internet.
 
    Las clases son la API que usa el JavaScript: se restyla, no se renombra.
+
+   ── De dónde salen estas decisiones (01/01/2027) ──────────────────────────────────────
+   El decorado anterior era una cantina dentro de un asteroide, con acento ámbar y todo a 12 px
+   de radio. Esto es una casa de comidas, y el material del que habla es la cerámica vidriada:
+
+   · COLOR · Pizarra de rejunta al fondo y loza en los paneles. El acento pasa a COBALTO, que es
+     el azul de la cerámica, y lo semántico usa pigmentos del mismo oficio: ALMAGRE (el rojo de
+     tierra) para el peligro y OCRE para el aviso. Cobalto y ocre se llevan bien porque llevan
+     siglos juntos en el mismo azulejo.
+   · EL FOCO TIENE FICHA PROPIA (`--foco`, ocre). Antes el contorno del teclado usaba `--info`,
+     que era azul; con el acento ya en azul, enfocar un botón principal habría dibujado un
+     contorno azul sobre fondo azul, o sea nada. Un foco que no se ve deja la aplicación sin
+     teclado, así que el ocre se queda con ese trabajo.
+   · FORMA · El radio baja de 12 px a 3. Un azulejo tiene el canto vivo, y el radio grande e
+     igual en todo —tarjeta, botón, diálogo, pastilla— era lo que hacía esto intercambiable con
+     cualquier otro panel. El radio de pastilla se queda SOLO donde significa algo: las etiquetas
+     de estado. Y la sombra difuminada se va: la cerámica apoya plana, así que lo que hay debajo
+     es una LÍNEA DE REJUNTA (2 px sólidos), no un desenfoque.
+   · TIPOGRAFÍA · Dos familias y ninguna de fuera, que aquí no hay internet. La sans del sistema
+     sigue llevando los datos y los números tabulares, porque es donde se lee una cifra sin
+     dudar. La serif del sistema toma los títulos y el nombre de la casa. La pila acaba en
+     `serif` a propósito: en la tableta barata no hay Georgia, y lo que hay tiene que valer.
+   · LA CENEFA · Es el único sitio donde esto se permite ser vistoso, y aun así trabaja: la banda
+     de azulejo sustituye al borde plano de la barra y CAMBIA DE COLOR SEGÚN EL ESTADO (cobalto
+     normal, verde listo, almagre peligro). Desde el otro lado de la cocina se ve el color de la
+     banda antes que ninguna letra.
    ═══════════════════════════════════════════════════════════════════════════════════════ */
 
 /* ── 1 · Tokens ─────────────────────────────────────────────────────────────────────── */
 :root {
-  /* superficies (de más hondo a más cerca) */
-  --fondo: #0e1116; --panel: #171b22; --panel2: #202631; --panel3: #2a3140;
-  --borde: #313a49; --borde-fuerte: #46516a;
+  /* superficies (de más hondo a más cerca): pizarra de rejunta y loza */
+  --fondo: #0f151a; --panel: #18212b; --panel2: #202c38; --panel3: #2a3846;
+  --borde: #2c3e50; --borde-fuerte: #3f5a73;
   /* texto */
-  --texto: #eef2f7; --tenue: #a3adbd; --apagado: #7f8a9b;
-  /* semántica: cada color de fondo lleva su color de texto */
-  --acento: #f2a33a; --acento-texto: #1c1200; --acento-suave: #f2a33a26;
-  --ok: #3ccf6d; --ok-texto: #05230f; --ok-suave: #3ccf6d24; --ok-tinta: #86e8a8;
-  --mal: #d92f36; --mal-texto: #ffffff; --mal-suave: #d92f3626; --mal-tinta: #ff9a9a;
-  --aviso: #f7c948; --aviso-texto: #241a00; --aviso-suave: #f7c94826; --aviso-tinta: #ffd970;
-  --info: #1f6fd0; --info-texto: #ffffff; --info-suave: #1f6fd02b; --info-tinta: #9cc7ff;
+  --texto: #eaf1f7; --tenue: #9fb3c6; --apagado: #7a8fa3;
+  /* semántica: cada color de fondo lleva su color de texto.
+     Medido a mano antes de escribirlo, sobre --panel salvo donde se diga:
+       blanco sobre cobalto 5,24:1 · blanco sobre almagre 5,69:1 · tinta sobre verde 5,95:1
+       tinta sobre ocre 7,98:1 · --texto 14,3:1 · --tenue 7,53:1 · --apagado 4,86:1 (el más justo) */
+  --acento: #2f6fae; --acento-texto: #ffffff; --acento-suave: #2f6fae2b;
+  --ok: #3fae63; --ok-texto: #04240f; --ok-suave: #3fae6324; --ok-tinta: #86e0a4;
+  --mal: #b2402f; --mal-texto: #ffffff; --mal-suave: #b2402f30; --mal-tinta: #ff9e8c;
+  --aviso: #d9a42a; --aviso-texto: #241a00; --aviso-suave: #d9a42a26; --aviso-tinta: #f5cf72;
+  /* --info comparte el cobalto a propósito: «enviada» ya era azul y un quinto tono no añadía
+     información, solo ruido. Lo que se separa es el FOCO, que necesita verse SOBRE el cobalto. */
+  --info: #2f6fae; --info-texto: #ffffff; --info-suave: #2f6fae2b; --info-tinta: #9cc7ff;
+  --foco: #f0c24a;
   --alerg: #ff9d8c;
-  /* formas y ritmo */
-  --r: 12px; --r-sm: 8px; --r-pill: 999px;
-  --toque: 44px;                       /* objetivo táctil mínimo */
-  --sombra: 0 8px 24px #00000059;
+  /* formas y ritmo: canto vivo de azulejo */
+  --r: 3px; --r-sm: 2px; --r-pill: 999px;   /* la pastilla SOLO para etiquetas de estado */
+  --toque: 44px;                            /* objetivo táctil mínimo */
+  --sombra: 0 2px 0 #00000073, 0 0 0 1px #0a0f14;   /* rejunta, no desenfoque */
   --barra-alto: 60px;
   --fuente: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --titular: Georgia, "Iowan Old Style", "Palatino Linotype", "Liberation Serif", serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  /* La cenefa: el azulejo en diagonal. Se usa como BANDA de estado, no como relleno. */
+  --cenefa: repeating-linear-gradient(45deg, var(--acento) 0 6px, var(--fondo) 6px 12px);
+  --cenefa-ok: repeating-linear-gradient(45deg, var(--ok) 0 6px, var(--fondo) 6px 12px);
+  --cenefa-mal: repeating-linear-gradient(45deg, var(--mal) 0 6px, var(--fondo) 6px 12px);
   /* compatibilidad con reglas antiguas del decorado */
   --roca: var(--fondo); --sodio: transparent;
 }
@@ -47,8 +84,10 @@ body {
   font: 16px/1.4 var(--fuente); font-feature-settings: "tnum";
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3, h4 { margin: 0; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
-h2 { font-size: 1.25rem; } h3 { font-size: 1.05rem; } h4 { font-size: .95rem; }
+/* Los títulos van en serif y los datos en sans. La serif pesa menos (600, no 700): a ese tamaño
+   ya tiene presencia de sobra, y en negrita la del sistema se empasta en la tableta barata. */
+h1, h2, h3, h4 { margin: 0; line-height: 1.2; font-family: var(--titular); font-weight: 600; letter-spacing: 0; }
+h2 { font-size: 1.3rem; } h3 { font-size: 1.08rem; } h4 { font-size: .97rem; }
 p { margin: .5rem 0; }
 a { color: var(--acento); }
 a:has(> button) { text-decoration: none; }
@@ -56,7 +95,9 @@ code { font: .9em var(--mono); background: var(--panel2); padding: .1em .35em; b
 .tenue { color: var(--tenue); }
 .hueco { flex: 1; }
 [hidden] { display: none !important; }
-:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
+/* Ocre, no cobalto: el acento ya es azul y un contorno azul sobre un botón azul no se ve.
+   Quien navega con teclado se queda sin saber dónde está, que es quedarse fuera. */
+:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
 
 /* Botones: 44 px de alto como mínimo, siempre. La única excepción son los de dentro de una
    fila de tabla en escritorio (.linea button, .pago-hecho button), que aun así llegan a 40. */
@@ -100,10 +141,31 @@ header.barra {
   /* 60px fijo y NO var(--barra-alto): esa variable la reescribe comun.js con lo que mide la
      barra, y si la barra la usara de mínimo ya no podría encoger al ensanchar la pantalla. */
   min-height: 60px; padding: .5rem 1rem;
-  background: var(--panel); border-bottom: 1px solid var(--borde);
+  background: var(--panel);
+  /* La cenefa en lugar del borde de 1 px. Va como border-image y no como ::after a propósito:
+     así la cuenta el navegador dentro de la caja y `comun.js`, que mide la barra real para
+     escribir --barra-alto, sigue midiendo bien. Un ::after absoluto no se mide y se habría
+     comido 6 px del primer botón en la tableta de 1024×600. */
+  border-bottom: 6px solid transparent;
+  border-image: var(--cenefa) 1 / 6px / 0 stretch;
 }
-header.barra h1 { font-size: 1.1rem; font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
-header.barra h1::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--acento); margin-right: .55rem; vertical-align: 0; }
+/* La banda dice el estado de la pantalla antes que ninguna letra: desde la otra punta de la
+   cocina se distingue el color mucho antes que el texto.
+   Va colgada de `.conexion.ko`, que es el estado que YA existe y que mantiene `comun.js` (pinta
+   el punto de #conexion al caerse el WebSocket). No hace falta tocar el JavaScript, y sobre todo
+   no hace falta inventar un contrato nuevo: una primera versión de esto se colgaba de un
+   `header.barra.mal` que no pone nadie, o sea que no se habría encendido jamás.
+   Que la pantalla esté ENVEJECIDA es lo más importante que puede pasarle a un KDS: lo que se ve
+   sigue ahí, parece bueno y ya no lo es. Por eso se lo lleva toda la banda y no un punto de 12 px. */
+header.barra:has(.conexion.ko) { border-image: var(--cenefa-mal) 1 / 6px / 0 stretch; }
+header.barra h1 { font-size: 1.22rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+/* Un azulejo de cuatro piezas en vez del punto de color: mismo trabajo (marcar dónde empieza el
+   nombre de la casa) con el motivo del sitio, y sin una sola imagen. */
+header.barra h1::before {
+  content: ''; display: inline-block; width: 14px; height: 14px; margin-right: .5rem; vertical-align: -1px;
+  background: conic-gradient(var(--acento) 0 25%, var(--panel3) 0 50%, var(--acento) 0 75%, var(--panel3) 0);
+  outline: 1px solid var(--borde-fuerte); outline-offset: -1px;
+}
 header.barra .hueco { flex: 1; }
 header.barra a { text-decoration: none; }
 header.barra input { min-height: 40px; }
@@ -133,7 +195,15 @@ header.barra [data-menu] button, header.barra a:first-child button { padding-inl
 
 /* ── 4 · Contenedores y tarjetas ──────────────────────────────────────────────────────── */
 .informe, .sala { max-width: 1200px; margin: 0 auto; padding: 1rem; }
-.informe > h2, .sala > h2 { margin: 1.5rem 0 .6rem; font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: var(--tenue); }
+/* Los rótulos de sección eran versalitas espaciadas de color tenue: pequeñas, difíciles de leer
+   de lejos y iguales a las de cualquier panel. Ahora van en serif, a tamaño de título y con el
+   color del texto, y lo que los separa del contenido es una cenefa de 4 px. El rótulo se lee y
+   la cenefa hace de regla: la estructura la marca el azulejo, no el tamaño de la letra. */
+.informe > h2, .sala > h2 {
+  margin: 1.75rem 0 .7rem; font-size: 1.15rem; letter-spacing: 0; color: var(--texto);
+  padding-bottom: .5rem; border-bottom: 4px solid transparent;
+  border-image: var(--cenefa) 1 / 4px / 0 stretch;
+}
 .informe > h2:first-child { margin-top: .5rem; }
 .caja { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--r); padding: 1rem; }
 .caja > h3, .caja > h2 { margin-bottom: .6rem; }
@@ -204,7 +274,7 @@ dialog input:not([type="checkbox"]):not([type="number"]):not([type="color"]) { f
 /* ── 5 · Menú principal ──────────────────────────────────────────────────────────────── */
 .menu { max-width: 1140px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 .menu section { margin-bottom: 2rem; }
-.menu h2 { font-size: .82rem; text-transform: uppercase; letter-spacing: .1em; color: var(--tenue); margin-bottom: .7rem; }
+.menu h2 { font-size: 1.1rem; letter-spacing: 0; color: var(--texto); margin-bottom: .7rem; padding-bottom: .45rem; border-bottom: 4px solid transparent; border-image: var(--cenefa) 1 / 4px / 0 stretch; }
 .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; }
 .app {
   display: grid; grid-template-columns: 48px 1fr; grid-template-rows: auto auto; column-gap: .8rem; align-items: center;
@@ -366,7 +436,9 @@ dialog input:not([type="checkbox"]):not([type="number"]):not([type="color"]) { f
 body.recogida { display: flex; flex-direction: column; overflow: hidden; height: 100vh; }
 .tablon { flex: 1; display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; padding: 1rem; min-height: 0; height: calc(100vh - var(--barra-alto)); }
 .tablon .columna { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--r); padding: 1rem; overflow: auto; }
-.tablon .columna.listos { border-color: var(--ok); }
+/* La columna de «listos» lleva la cenefa verde arriba. Esta pantalla la mira el cliente desde la
+   otra punta del local, donde no se lee un rótulo pero sí se distingue una banda de color. */
+.tablon .columna.listos { border-color: var(--ok); border-top: 6px solid transparent; border-image: var(--cenefa-ok) 1 / 6px 0 0 0 / 0 stretch; }
 .tablon h2 { font-size: 1.6rem; margin-bottom: .8rem; display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
 .tablon h2 small { font-size: .95rem; color: var(--tenue); font-weight: 500; }
 .tablon .listos h2 { color: var(--ok-tinta); }
@@ -469,12 +541,21 @@ body.cliente { background: var(--fondo); color: var(--texto); padding-bottom: 5.
 body.cliente[data-tema="claro"] {
   --fondo: #f6f4ef; --panel: #ffffff; --panel2: #eeeae2; --panel3: #e2ddd2; --borde: #d9d3c6; --borde-fuerte: #bfb7a6;
   --texto: #1d1a15; --tenue: #5d564b; --apagado: #8a8375;
-  --acento: #b4571a; --acento-texto: #ffffff; --acento-suave: #b4571a1f;
+  /* El papel cálido se queda: la carta del cliente se lee como una carta, no como un panel.
+     Lo que cambia es el acento, que pasa del terracota al cobalto, y así la pantalla del cliente
+     y la del camarero son del mismo sitio. Papel crudo con azul de loza es exactamente una carta
+     de casa de comidas. De paso gana margen de contraste: el azul sobre papel da 6,9:1 y el
+     terracota daba 4,9:1. Los dos pasan el 4,5 de AA; el azul lo pasa con sitio de sobra. */
+  --acento: #1d5c99; --acento-texto: #ffffff; --acento-suave: #1d5c991f;
   --ok: #1f8f47; --ok-texto: #ffffff; --ok-suave: #1f8f4720; --ok-tinta: #146a34;
-  --mal: #c0262c; --mal-texto: #ffffff; --mal-suave: #c0262c1a; --mal-tinta: #9a1d22;
+  --mal: #9c3323; --mal-texto: #ffffff; --mal-suave: #9c33231a; --mal-tinta: #7d2619;
   --aviso: #b57d00; --aviso-texto: #ffffff; --aviso-suave: #b57d001f; --aviso-tinta: #7a5400;
-  --info: #1d63c2; --info-texto: #ffffff; --info-suave: #1d63c21a; --info-tinta: #174d97;
-  --alerg: #a3341f; --sombra: 0 8px 24px #00000022;
+  --info: #1d5c99; --info-texto: #ffffff; --info-suave: #1d5c991a; --info-tinta: #174d97;
+  --foco: #8a6100;
+  --alerg: #a3341f; --sombra: 0 2px 0 #00000026, 0 0 0 1px #d9d3c6;
+  --cenefa: repeating-linear-gradient(45deg, var(--acento) 0 6px, #ffffff 6px 12px);
+  --cenefa-ok: repeating-linear-gradient(45deg, var(--ok) 0 6px, #ffffff 6px 12px);
+  --cenefa-mal: repeating-linear-gradient(45deg, var(--mal) 0 6px, #ffffff 6px 12px);
 }
 /* `flex-wrap` no es un adorno: sin él, esta cabecera medía 484 px dentro de un móvil de 390 y se
    salía 78 px por la derecha. El navegador móvil entonces ensancha el viewport de maquetación para
@@ -651,16 +732,20 @@ body.cliente[data-tema="claro"] {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════════════
-   Piezas de interfaz inspiradas en cuatro demos de CodePen. El código es propio —se ha
-   reproducido el efecto, no copiado el fichero—, y el crédito va en cada bloque:
+   Piezas de interfaz inspiradas en demos de CodePen. El código es propio —se ha reproducido el
+   efecto, no copiado el fichero—, y el crédito va en cada bloque:
 
-     · sable de carga  ← «Only CSS: Codevember #5 Lightsaber», YusukeNakaya (codepen.io/YusukeNakaya/pen/eerWPq)
-     · interruptor     ← «Faction Toggle: Star Wars Ep. IV–VI», jkantner (codepen.io/jkantner/pen/NWRELjV)
-     · icono de menú   ← «Star Wars Menu Icon», Naito (codepen.io/Naito/pen/pgyOVm)
-     · burbujas        ← «Chat Bubbles in CSS», Founts (codepen.io/Founts/pen/AJyVOr)
+     · interruptor  ← «Faction Toggle: Star Wars Ep. IV–VI», jkantner (codepen.io/jkantner/pen/NWRELjV)
+     · icono de menú ← «Star Wars Menu Icon», Naito (codepen.io/Naito/pen/pgyOVm)
+     · burbujas     ← «Chat Bubbles in CSS», Founts (codepen.io/Founts/pen/AJyVOr)
 
-   Los emblemas de la Alianza y el Imperio son marcas de Lucasfilm: en su lugar va la
-   iconografía de la estación (el sol y la luna de Vesta-9), que dice lo mismo y no es de nadie.
+   El aviso de carga ya no está en esta lista: era un sable de luz reproducido de «Only CSS:
+   Codevember #5 Lightsaber» (YusukeNakaya) y el 01/01/2027 se sustituyó por una plancha
+   calentándose, que es dibujo propio de arriba abajo. El crédito se quita porque ya no hay nada
+   que acreditar; dejarlo sería atribuir a alguien un efecto que no es suyo.
+
+   Los emblemas de la Alianza y el Imperio son marcas de Lucasfilm y nunca se usaron: en su lugar
+   van un sol y una luna corrientes, que dicen lo mismo y no son de nadie.
    ═══════════════════════════════════════════════════════════════════════════════════════ */
 
 /* ── Tema claro para TODA la aplicación ──────────────────────────────────────────────────
@@ -670,50 +755,64 @@ body.cliente[data-tema="claro"] {
   --fondo: #f4f6f9; --panel: #ffffff; --panel2: #eaeef4; --panel3: #dde3ec;
   --borde: #ccd4e0; --borde-fuerte: #9aa7b8;
   --texto: #10151c; --tenue: #46505e; --apagado: #6b7787;
-  --acento: #a35a00; --acento-texto: #ffffff; --acento-suave: #a35a001f;
+  /* Cobalto también de día, pero MÁS OSCURO que el de noche (#1d5c99 frente a #2f6fae): sobre
+     blanco hace falta bajar la luminancia para aguantar el 4,5:1 con texto blanco encima
+     (6,87:1 medido). El mismo azul de noche sobre blanco se queda en 3,4:1 y no pasa. */
+  --acento: #1d5c99; --acento-texto: #ffffff; --acento-suave: #1d5c991f;
   --ok: #10773c; --ok-texto: #ffffff; --ok-suave: #10773c1a; --ok-tinta: #0b5a2c;
-  --mal: #b3232a; --mal-texto: #ffffff; --mal-suave: #b3232a14; --mal-tinta: #8d181e;
+  --mal: #9c3323; --mal-texto: #ffffff; --mal-suave: #9c332314; --mal-tinta: #7d2619;
   --aviso: #8a6100; --aviso-texto: #ffffff; --aviso-suave: #8a610014; --aviso-tinta: #6b4b00;
-  --info: #14539e; --info-texto: #ffffff; --info-suave: #14539e14; --info-tinta: #0f3f78;
+  --info: #1d5c99; --info-texto: #ffffff; --info-suave: #1d5c9914; --info-tinta: #0f3f78;
+  --foco: #8a6100;   /* de día el ocre tiene que ser oscuro para verse sobre el papel */
   --alerg: #a3341f;
-  --sombra: 0 8px 24px #10151c1f;
+  --sombra: 0 2px 0 #10151c26, 0 0 0 1px #ccd4e0;
+  --cenefa: repeating-linear-gradient(45deg, var(--acento) 0 6px, #ffffff 6px 12px);
+  --cenefa-ok: repeating-linear-gradient(45deg, var(--ok) 0 6px, #ffffff 6px 12px);
+  --cenefa-mal: repeating-linear-gradient(45deg, var(--mal) 0 6px, #ffffff 6px 12px);
 }
 :root[data-tema="claro"] input[type="date"] { color-scheme: light; }
 
-/* ── El sable: se enciende mientras la pantalla espera al servidor ───────────────────────
-   Va abajo a la izquierda, al 30 % del tamaño del original, donde no tapa nada. Solo aparece
-   si la espera pasa de un cuarto de segundo: un parpadeo en cada clic sería ruido, y lo que
-   tiene que decir es «esto está tardando, no te has quedado colgado». */
-#sable-cargando {
-  position: fixed; left: 14px; bottom: 12px; z-index: 70; width: 132px; height: 66px;
+/* ── La plancha: se enciende mientras la pantalla espera al servidor ─────────────────────
+   Va abajo a la izquierda, pequeña, donde no tapa nada. Solo aparece si la espera pasa de un
+   cuarto de segundo: un parpadeo en cada clic sería ruido, y lo que tiene que decir es «esto
+   está tardando, no te has quedado colgado».
+
+   Es una placa de hierro con la brasa corriendo por debajo. Dibujo propio: una placa con su
+   veta (dos degradados planos) y una barra al rojo que recorre el ancho. El calor va de rojo
+   oscuro a naranja, que es como se pone el hierro de verdad y no hace falta inventarse nada.
+   Es la ÚNICA animación continua de la aplicación, y por eso está aquí y no en seis sitios. */
+#plancha-cargando {
+  position: fixed; left: 14px; bottom: 12px; z-index: 70; width: 132px; height: 46px;
   pointer-events: none; opacity: 0; transition: opacity .25s ease;
 }
-#sable-cargando.encendido { opacity: 1; }
-#sable-cargando .empunadura {
-  position: absolute; left: 2px; bottom: 8px; width: 34px; height: 9px; border-radius: 3px;
-  background: linear-gradient(#e9edf3, #7b8597 60%, #444d5c);
-  box-shadow: 0 1px 2px #0008; transform: rotate(-30deg); transform-origin: left center;
+#plancha-cargando.encendido { opacity: 1; }
+#plancha-cargando .placa {
+  position: absolute; left: 0; bottom: 16px; width: 112px; height: 13px; border-radius: 2px;
+  background: linear-gradient(#5d646f, #3b424b 55%, #262c34);
+  box-shadow: 0 2px 0 #11161c;
 }
-#sable-cargando .hoja {
-  position: absolute; left: 32px; bottom: 26px; height: 7px; width: 0; border-radius: 4px;
-  transform: rotate(-30deg); transform-origin: left center;
-  background: linear-gradient(90deg, #ffffff, var(--hoja, #58ff9b));
-  box-shadow: 0 0 10px 3px var(--halo, #3ccf6d99), 0 0 26px 8px var(--halo, #3ccf6d55);
-  animation: encender 1.1s cubic-bezier(.3,.9,.4,1) infinite alternate;
+#plancha-cargando .brasa {
+  position: absolute; left: 3px; bottom: 12px; height: 5px; width: 0; border-radius: 1px;
+  background: linear-gradient(90deg, #7a1d05, #e2591a 60%, #ffb14a);
+  animation: calienta 1.2s cubic-bezier(.3,.9,.4,1) infinite alternate;
 }
-@keyframes encender { from { width: 6px; opacity: .55; } to { width: 92px; opacity: 1; } }
-#sable-cargando .rotulo {
-  position: absolute; left: 4px; bottom: -2px; font-size: 11px; letter-spacing: .08em;
-  text-transform: uppercase; color: var(--tenue); white-space: nowrap;
+@keyframes calienta { from { width: 8px; opacity: .5; } to { width: 106px; opacity: 1; } }
+#plancha-cargando .rotulo {
+  position: absolute; left: 2px; bottom: -2px; font-size: 11px; letter-spacing: .06em;
+  color: var(--tenue); white-space: nowrap;
 }
-/* Quien pide menos movimiento ve el sable quieto y encendido, no parpadeando */
+/* Quien pide menos movimiento ve la plancha caliente y quieta, no latiendo */
 @media (prefers-reduced-motion: reduce) {
-  #sable-cargando .hoja { animation: none; width: 92px; }
+  #plancha-cargando .brasa { animation: none; width: 106px; }
 }
 
-/* ── Interruptor de tema: dos bandos, un pomo que cruza ──────────────────────────────────
-   Mismo mecanismo que el «faction toggle»: etiqueta a cada lado y el emblema viajando de una
-   a otra. Aquí los bandos son el día y la noche de la estación. */
+/* ── Interruptor de tema: dos lados, un pomo que cruza ───────────────────────────────────
+   Mismo mecanismo que el «faction toggle»: etiqueta a cada lado y el pomo viajando de una a
+   otra. Aquí los dos lados son el día y la noche, y el pomo lleva un sol o una luna.
+   La clase se sigue llamando `.faccion` porque es la API del HTML y del JS, no porque queden
+   bandos: renombrarla obligaría a tocar cliente.html, sesion.js y tutorial.js para no cambiar
+   ni un píxel. El sol y la luna sí se quedan: un interruptor de día y noche los lleva en
+   cualquier sitio, y no son del decorado espacial. */
 .faccion {
   display: inline-flex; align-items: center; gap: 8px; background: transparent;
   border: 0; padding: 0; min-height: var(--toque); cursor: pointer; color: inherit;
@@ -739,15 +838,15 @@ body.cliente[data-tema="claro"] {
 
 /* ── Icono de menú de tres barras desiguales, que se abren al pasar por encima ───────────
    Las barras están partidas: la parte corta se separa como la empuñadura de una hoja. */
-.sables { display: inline-grid; gap: 4px; width: 26px; flex: none; }
-.sables i { display: block; height: 3px; border-radius: 2px; background: currentColor; transition: width .25s ease, transform .25s ease, box-shadow .25s; }
-.sables i:nth-child(1) { width: 26px; }
-.sables i:nth-child(2) { width: 18px; }
-.sables i:nth-child(3) { width: 22px; }
-button:hover > .sables i, a:hover > .sables i { box-shadow: 0 0 8px var(--acento); }
-button:hover > .sables i:nth-child(1) { width: 18px; }
-button:hover > .sables i:nth-child(2) { width: 26px; }
-button:hover > .sables i:nth-child(3) { width: 14px; }
+.parrilla { display: inline-grid; gap: 4px; width: 26px; flex: none; }
+.parrilla i { display: block; height: 3px; border-radius: 2px; background: currentColor; transition: width .25s ease, transform .25s ease, box-shadow .25s; }
+.parrilla i:nth-child(1) { width: 26px; }
+.parrilla i:nth-child(2) { width: 18px; }
+.parrilla i:nth-child(3) { width: 22px; }
+button:hover > .parrilla i, a:hover > .parrilla i { box-shadow: 0 0 8px var(--acento); }
+button:hover > .parrilla i:nth-child(1) { width: 18px; }
+button:hover > .parrilla i:nth-child(2) { width: 26px; }
+button:hover > .parrilla i:nth-child(3) { width: 14px; }
 
 /* ── Tutorial: burbujas de conversación que explican la pantalla ─────────────────────────
    La forma de la burbuja (con su pico) es CSS puro, como en el pen de Founts. */

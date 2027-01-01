@@ -230,7 +230,7 @@ def recogida():
     listos.sort(key=lambda d: d["lista_en"] or d["desde"], reverse=True)
     preparando.sort(key=lambda d: d["desde"])
     aj = ajustes_dict()
-    return {"ahora": datetime.now(), "local": aj.get("local_nombre", "Cantina Vesta-9"),
+    return {"ahora": datetime.now(), "local": aj.get("local_nombre", "La Plancha"),
             "listos": listos[:TOPE_RECOGIDA], "preparando": preparando[:TOPE_RECOGIDA],
             "mas_listos": max(0, len(listos) - TOPE_RECOGIDA),
             "mas_preparando": max(0, len(preparando) - TOPE_RECOGIDA)}

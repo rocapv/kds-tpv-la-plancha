@@ -52,7 +52,7 @@ async function pedirCodigo() {
     // Se pide el siguiente un pelín antes de que caduque, para que no haya un hueco en blanco.
     siguiente = setTimeout(pedirCodigo, Math.max(2, d.segundos - 1) * 1000);
   } catch (e) {
-    pintarAviso('Sin conexión con la cantina', e.message);
+    pintarAviso('Sin conexión con el local', e.message);
     clearTimeout(siguiente);
     siguiente = setTimeout(pedirCodigo, 5000);
   }

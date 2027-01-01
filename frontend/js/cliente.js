@@ -52,7 +52,7 @@ async function cargar() {
     api('/publico/alergenos').catch(() => []),
     api('/publico/destacados').catch(() => []),
   ]);
-  $('#local').textContent = local.nombre || 'Cantina';
+  $('#local').textContent = local.nombre || 'La Plancha';
   document.title = 'Carta · ' + (local.nombre || '');
   $('#mensaje').textContent = local.mensaje || '';
   $('#mensaje').hidden = !local.mensaje;

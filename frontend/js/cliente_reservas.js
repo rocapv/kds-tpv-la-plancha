@@ -3,7 +3,7 @@
 // cerradas, y así una cosa no puede romper la otra.
 const LLAVE_RESERVA = 'kds_mi_reserva';
 
-const zonaTexto = { sala: 'Comedor presurizado', terraza: 'Mirador de la fractura', barra: 'Atraque' };
+const zonaTexto = { sala: 'Comedor', terraza: 'Terraza', barra: 'Barra' };
 const horaCorta = f => new Date(f).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 const diaLargo = f => new Date(f).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
 

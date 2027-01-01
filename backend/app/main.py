@@ -31,7 +31,7 @@ from .nucleo import hub, ajustes_dict, pedido_completo
 from .rutas_sala import _vigilar_reservas
 from .simulacion import simulacion
 
-app = FastAPI(title="KDS + TPV · Cantina Vesta-9", version="1.0")
+app = FastAPI(title="KDS + TPV · La Plancha", version="1.0")
 # Los grupos de rutas, troceados de este mismo fichero (mejora 20). Esto es casi todo lo que queda
 # aquí: el fichero pasó de 4.083 líneas a 223, y lo que se quedó es lo que de verdad es «la
 # aplicación» —crearla, los middlewares, los WebSockets, el arranque y los estáticos—.

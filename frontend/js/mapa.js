@@ -1,4 +1,4 @@
-// Plano de la cantina: el encargado arrastra la ficha de cada empleado al puesto donde
+// Plano del local: el encargado arrastra la ficha de cada empleado al puesto donde
 // trabaja. El puesto decide a qué pantalla entra y qué puede hacer (ver 08_puestos.sql).
 //
 // Se usa Pointer Events y no drag&drop de HTML5 a propósito: el mismo código vale para el
