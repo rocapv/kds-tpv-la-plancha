@@ -154,6 +154,28 @@ fi
 
 git merge --ff-only -q "origin/$RAMA" || { echo "✋ la rama ha divergido, hace falta una persona" >&2; exit 1; }
 CAMBIADOS="$(git diff --name-only "$ANTES" HEAD)"
+
+# `--forzar` tiene que reaplicar TAMBIÉN cuando no hay nada nuevo que traer, que es justo el único
+# caso en el que alguien lo escribe. Aquí los ficheros salían de `git diff ANTES HEAD`, y estando ya
+# en ese commit el diff está vacío: ninguno de los pasos de abajo disparaba y `--forzar` no
+# reaplicaba NADA. Decía «reaplica aunque no haya commits nuevos» y no reaplicaba nada.
+#
+# Lo encontró un despliegue de verdad: el 01/01/2027 a las 07:54 Raspa se reinició con el `merge`
+# ya hecho y la suite a medias, y el bar se quedó con el código de la rama, el esquema de
+# septiembre y el frontal de septiembre. El temporizador no lo arreglaba —veía el commit puesto y
+# decía «sin novedad»— y `--forzar` tampoco. Es decir: el guion no sabía recuperarse de lo único
+# de lo que hace falta recuperarse. Hubo que aplicar esquema y frontal a mano.
+#
+# Reaplicar el árbol entero es deliberadamente bruto, y no pasa nada: los cuatro pasos son
+# idempotentes. `pip install` no reinstala lo que ya está, el aplicador de migraciones salta las
+# que constan aplicadas, `publicar.sh` copia encima y el reinicio es un reinicio.
+FORZADO=0
+if [ -z "$CAMBIADOS" ] && [ "${1:-}" = "--forzar" ]; then
+  CAMBIADOS="$(git ls-files)"
+  FORZADO=1
+  echo "== --forzar sin novedad · reaplico el árbol entero (${ANTES:0:7})"
+fi
+
 echo "== ${ANTES:0:7} → ${NUEVO:0:7} · $(echo "$CAMBIADOS" | grep -c . ) ficheros"
 
 deshacer() {
@@ -273,7 +295,11 @@ fi
 
 # 6 · Configuración de Apache: se avisa, pero NO se instala sola. Tocar el servidor web de
 #     Raspa afecta a Jellyfin, al Director y a todo lo demás que vive ahí.
-if echo "$CAMBIADOS" | grep -qE '^deploy/raspa/.*\.conf$'; then
+#     Con `--forzar` sin novedad NO se avisa: ahí la lista son todos los ficheros del árbol, no los
+#     que han cambiado, así que decir «han cambiado vhosts» sería una falsa alarma en el registro
+#     del bar cada vez que alguien reaplique. Un aviso que salta sin motivo se deja de leer, y
+#     entonces tampoco se lee el día que sí lo tiene.
+if [ "$FORZADO" = "0" ] && echo "$CAMBIADOS" | grep -qE '^deploy/raspa/.*\.conf$'; then
   echo "⚠ han cambiado vhosts de Apache en el repo; revísalos e instálalos a mano:"
   echo "$CAMBIADOS" | grep -E '^deploy/raspa/.*\.conf$' | sed 's/^/    /'
 fi
