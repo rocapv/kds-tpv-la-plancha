@@ -9,6 +9,53 @@ incrementales con restauración probada), la **10** (pruebas automáticas y desp
 No queda ninguna pendiente de aquella lista. Lo que se vaya viendo a partir de ahora se apunta
 aquí abajo.
 
+## ⚡ LA FUENTE DE RASPA NO DA · 01/01/2027 — LEER ANTES DE CULPAR AL CÓDIGO
+
+**La máquina del bar se queda sin tensión cuando se le carga.** Es lo primero que hay que saber
+antes de diagnosticar nada en Raspa, porque se disfraza de todo lo demás.
+
+Medido la noche del 01/01/2027:
+
+- `dmesg` llevaba **189 `Undervoltage detected!`** en dos horas de encendido, el primero a los pocos
+  segundos de arrancar.
+- `vcgencmd get_throttled` → **`0x50000`**: ha habido subtensión y ha habido limitación desde el
+  arranque. Temperatura 45 °C, o sea que **no es calor, es corriente**.
+- Es un **Raspberry Pi 4 Model B Rev 1.4**: pide 5 V y 3 A de verdad, cable incluido.
+
+De qué se disfraza, con los tres casos de esa noche:
+
+1. **La suite murió dos veces en el mismo punto exacto**: cuatro líneas de barra de progreso (288
+   pruebas) más 69 puntos, o sea sobre la **357 de 565**, con la misma `F` previa en la 184 las dos
+   veces. Parecía una prueba que cuelga. No lo era: al proceso lo mata la máquina.
+2. **`Read from remote host: Connection reset by peer`** en SSH, en el mismo instante. Parecía la
+   red —que además da guerra en esta casa— y no lo era.
+3. **Un reinicio** con el `merge` ya hecho y la suite a medias, que dejó el bar con el código de la
+   rama, el esquema de septiembre y el frontal de septiembre.
+
+Y una trampa encima: **el Pi no tiene reloj con pila**, así que después del corte arranca con la hora
+vieja hasta que chrony la corrige. Mirando `who -b` y `date` a la vez se saca una hora de reinicio
+que es falsa; esa noche salieron las 07:54 cuando eran las 20:50. **Antes de fechar nada en Raspa,
+comprobar `date` contra otra máquina.**
+
+Y otra: **el diario de systemd no es persistente** (`journalctl --list-boots` solo ve el arranque de
+hoy, no hay `/var/log/journal`). Así que de cada caída no queda rastro, y los avisos que se escriben
+en el journal —el de la firma, sin ir más lejos— se pierden en cada reinicio. Pendiente de decidir si
+se activa, que en una tarjeta SD tiene su coste.
+
+## Lo que sí quedó hecho esa noche (01/01/2027)
+
+- **Despliegue rematado a mano**: 14 ampliaciones aplicadas y 26 selladas → `esquema_version` con 40
+  filas (son 42 ficheros menos los dos de `A_MANO`, `01_schema.sql` y `02_seed.sql`; ahí se acaba la
+  duda de «40 o 41» que quedó apuntada el 31/12). De 42 tablas a 51. Frontal publicado, 52 ficheros,
+  con `parque.html`, `mostrador.html` e `i18n/`. Salud 200 local y por `servipass.pr1.es`. Los
+  números del negocio, intactos: 6.083 pedidos, 19.099 líneas, 5.687 pagos, 881.918,70 €.
+- **`actualizar.sh --forzar` arreglado**: no reaplicaba nada cuando no había commits nuevos, que es
+  el único caso en el que alguien lo escribe. Ver el comentario en el propio guion.
+- **Firma en marcha (mejora 14)**: clave `publica-kds` (ed25519) en la Pecera, `commit.gpgsign` en
+  **este repositorio y no en el git global**, y la pública en `~/.config/kds/firmantes` de Raspa.
+  Hasta esa noche no existía esa lista y `--firma` devolvía 1, así que **el bar habría rechazado
+  todo commit futuro** sin que se notara: hoy no se veía porque no había nada nuevo que traer.
+
 ## Apuntado al cerrar la mejora 3
 
 - **El certificado tiene que estar confiado en la tableta.** Sin instalarlo, el navegador se
