@@ -34,7 +34,12 @@
 const IDIOMAS = { es: 'Castellano', va: 'Valencià' };
 const GUARDADO = 'kds_idioma';
 
-let catalogo = {};
+// `catalogoIdioma` y NO `catalogo`: este fichero se carga como script clásico junto a `tpv.js`,
+// que declara su propio `let catalogo` (la carta) en el MISMO ámbito global. Dos `let` con el
+// mismo nombre ahí no es una advertencia: es un SyntaxError que impide que `tpv.js` se ejecute
+// ENTERO, así que el TPV se quedaba en blanco. Pasó de verdad el 01/01/2027, y no se vio antes
+// porque la copia de pruebas de la LAN llevaba congelada desde septiembre, sin `i18n.js`.
+let catalogoIdioma = {};
 let idiomaActual = 'es';
 
 function idiomaGuardado() {
@@ -68,14 +73,14 @@ const normaliza = t => String(t).replace(/\s+/g, ' ').trim();
 
 function traducir(texto) {
   const limpio = String(texto);
-  if (catalogo[limpio]) return catalogo[limpio];
+  if (catalogoIdioma[limpio]) return catalogoIdioma[limpio];
   const clave = normaliza(limpio);
-  if (!clave || !catalogo[clave]) return limpio;
+  if (!clave || !catalogoIdioma[clave]) return limpio;
   // Se conservan los espacios y saltos de alrededor: en «Cantidad » el espacio separa del campo
   // que viene detrás, y quitarlo pegaría las dos cosas.
   const delante = limpio.match(/^\s*/)[0];
   const detras = limpio.match(/\s*$/)[0];
-  return delante + catalogo[clave] + detras;
+  return delante + catalogoIdioma[clave] + detras;
 }
 
 // ── Pasada por el documento ────────────────────────────────────────────────────────────────────
@@ -165,7 +170,7 @@ function pintarSelector() {
 async function arrancarIdioma() {
   idiomaActual = idiomaGuardado();
   document.documentElement.lang = idiomaActual === 'va' ? 'ca-ES-valencia' : 'es';
-  catalogo = await cargarCatalogo(idiomaActual);
+  catalogoIdioma = await cargarCatalogo(idiomaActual);
   aplicarIdioma();
   vigilarRepintados();
   pintarSelector();
